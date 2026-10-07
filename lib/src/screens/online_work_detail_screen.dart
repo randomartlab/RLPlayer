@@ -13,6 +13,7 @@ import '../providers/download_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/online_provider.dart';
+import '../services/subtitle_matcher.dart';
 import '../utils/cover_loading.dart';
 import '../utils/ui_tokens.dart';
 import '../widgets/comment_section.dart';
@@ -309,55 +310,13 @@ class _OnlineWorkDetailScreenState extends State<OnlineWorkDetailScreen> {
 
   /// 字幕匹配（KikoFlu SubtitleMatcher）：'歌名.mp3.vtt' → '歌名'，
   /// 与音频 '歌名.mp3' → '歌名' 相同即命中。
+  ///
+  /// 三层判定已抽到 `services/subtitle_matcher.dart`（与原实现逐字等价），
+  /// 抽出去的理由：字幕库要按同一套规则命中（T-B08 优先级），
+  /// 两处各写一份迟早判得不一样。
   OnlineFileNode? _matchSubtitle(
-      OnlineFileNode audio, List<OnlineFileNode> subtitles) {
-    final audioFull = audio.title.toLowerCase();
-    final audioBase = _stripAudioExt(audioFull);
-    if (audioBase.isEmpty) return null;
-
-    // 第〇层（用户强调 2026-09-01）：字幕名去掉字幕扩展后 = 音频完整名
-    // （名+音频扩展）——该站字幕命名常态为「歌名.mp3.vtt」「歌名.mp3.lrc」。
-    for (final subtitle in subtitles) {
-      var name = subtitle.title.toLowerCase();
-      for (final ext in const [
-      '.vtt', '.srt', '.lrc', '.ass', '.ssa', '.sbv', '.ttml'
-    ]) {
-        if (name.endsWith(ext)) {
-          name = name.substring(0, name.length - ext.length);
-          break;
-        }
-      }
-      if (audioFull == name) return subtitle;
-    }
-    // 第一层：精确匹配（双层剥离后基础名比对，覆盖 歌名.vtt/歌名.lrc 等）。
-    for (final subtitle in subtitles) {
-      final subBase = _stripSubtitleExt(subtitle.title.toLowerCase());
-      if (audioBase == subBase) return subtitle;
-    }
-    // 第二层：normalize 模糊匹配（空格/下划线/连字符/括号差异）。
-    final audioNorm = _normalize(audioBase);
-    if (audioNorm.isEmpty) return null;
-    for (final subtitle in subtitles) {
-      final subNorm =
-          _normalize(_stripSubtitleExt(subtitle.title.toLowerCase()));
-      if (audioNorm == subNorm) return subtitle;
-    }
-    return null;
-  }
-
-  /// 字幕名双层剥离：先去字幕扩展（.vtt/.srt/.lrc），再去音频扩展
-  /// （.mp3/.wav/.flac/.m4a 等），得到内容基础名。
-  String _stripSubtitleExt(String name) {
-    for (final ext in const [
-      '.vtt', '.srt', '.lrc', '.ass', '.ssa', '.sbv', '.ttml'
-    ]) {
-      if (name.endsWith(ext)) {
-        name = name.substring(0, name.length - ext.length);
-        break;
-      }
-    }
-    return _stripAudioExt(name);
-  }
+          OnlineFileNode audio, List<OnlineFileNode> subtitles) =>
+      matchSubtitleFor(audio.title, subtitles, nameOf: (node) => node.title);
 
   /// 本地库同 RJ 作品的文件节点（无则空列表）。
   Future<List<FileNode>> _localNodesForRj(String rjCode) async {
@@ -374,32 +333,20 @@ class _OnlineWorkDetailScreenState extends State<OnlineWorkDetailScreen> {
   }
 
   /// 在线音轨 → 本地同名节点（基础名双层剥离 + normalize 模糊匹配）。
+  ///
+  /// 这里在线名要**剥两层音频扩展**：在线树里出现过 `歌名.mp3.mp3` 这种
+  /// 打包留下的双扩展名，只剥一层会判不中。规则本身同样走
+  /// `services/subtitle_matcher.dart`，与字幕匹配共用一份剥离/归一。
   FileNode? _localMatch(List<FileNode> localNodes, OnlineFileNode online) {
-    final onlineBase =
-        _normalize(_stripAudioExt(_stripAudioExt(online.title.toLowerCase())));
+    final onlineBase = normalizeForMatching(stripAudioExtension(
+        stripAudioExtension(online.title.toLowerCase())));
     for (final node in localNodes) {
       if (node.isDirectory) continue;
-      final localBase = _normalize(
-          _stripAudioExt(node.displayName.toLowerCase()));
+      final localBase =
+          normalizeForMatching(stripAudioExtension(node.displayName));
       if (onlineBase.isNotEmpty && onlineBase == localBase) return node;
     }
     return null;
-  }
-
-  /// 归一化模糊匹配（KikoFlu normalizeForMatching：去空格/标点差异）。
-  String _normalize(String name) =>
-      name.replaceAll(RegExp(r'[\s_\-\.\[\]\(\)（）\s]+'), '');
-
-  String _stripAudioExt(String name) {
-    for (final ext in const [
-      '.mp3', '.wav', '.flac', '.m4a', '.aac', '.ogg', '.opus', '.wma',
-      '.mp4', '.m4b',
-    ]) {
-      if (name.endsWith(ext)) {
-        return name.substring(0, name.length - ext.length);
-      }
-    }
-    return name;
   }
 
   String _stripExtension(String name) {

@@ -33,4 +33,29 @@ class AudioTrack {
     this.subtitleUrl,
     this.subtitlePath,
   });
+
+  /// 播放会话落盘用（进程被杀后恢复队列；见 PlaybackSessionStore）。
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'artist': artist,
+        'source': source,
+        'artworkPath': artworkPath,
+        'artworkUrl': artworkUrl,
+        'lyricPath': lyricPath,
+        'subtitleUrl': subtitleUrl,
+        'subtitlePath': subtitlePath,
+      };
+
+  static AudioTrack fromJson(Map<String, dynamic> json) => AudioTrack(
+        id: json['id'] as String,
+        title: json['title'] as String? ?? '',
+        artist: json['artist'] as String?,
+        source: json['source'] as String,
+        artworkPath: json['artworkPath'] as String?,
+        artworkUrl: json['artworkUrl'] as String?,
+        lyricPath: json['lyricPath'] as String?,
+        subtitleUrl: json['subtitleUrl'] as String?,
+        subtitlePath: json['subtitlePath'] as String?,
+      );
 }

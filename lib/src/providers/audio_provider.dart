@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:just_audio/just_audio.dart' show LoopMode, PlayerState;
 
 import '../services/floating_lyric_service.dart';
@@ -12,7 +12,7 @@ import '../services/audio_player_service.dart';
 /// 播放状态提供者（provider/ChangeNotifier 版，对齐 KikoFlu audio_provider 职责）。
 ///
 /// M1 范围：当前音轨、播放/暂停、进度流、seek、上一曲/下一曲、迷你播放条可见性。
-class AudioPlayerProvider extends ChangeNotifier {
+class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
   final AudioPlayerHandler handler;
 
   AudioPlayerProvider(this.handler) {
@@ -37,6 +37,29 @@ class AudioPlayerProvider extends ChangeNotifier {
         notifyListeners();
       }),
     ]);
+
+    // 生命周期：切后台/被挂起立即落断点（否则被系统杀掉丢最后几分钟进度）。
+    WidgetsBinding.instance.addObserver(this);
+    // 冷启动恢复上次播放会话（只摆好队列与进度，不自动开播）。
+    unawaited(handler.restoreSession().then((restored) {
+      if (restored) {
+        _currentTrack = handler.currentTrack;
+        notifyListeners();
+      }
+    }));
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.detached:
+        unawaited(handler.flushSession());
+      case AppLifecycleState.resumed:
+        break;
+    }
   }
 
   final List<StreamSubscription<dynamic>> _subscriptions = [];
@@ -113,38 +136,16 @@ class AudioPlayerProvider extends ChangeNotifier {
 
   // ---- M5：倍速 / 循环 / 睡眠定时 / 队列 / 增益 ----
 
-  /// 音频增益（dB，−12~+12；dB→倍率映射 setVolume，PRD §5.6.3/§5.10）。
-  double _gainDb = 0;
-  double get gainDb => _gainDb;
+  /// 音频增益（dB，−12~+12）。
+  ///
+  /// 生效方式改为原生 LoudnessEnhancer（正值真放大）+ setVolume（负值衰减），
+  /// 由 handler 统一实现。旧实现在此用 `setVolume(≤4.0)` + 手写泰勒级数近似
+  /// dB→线性：ExoPlayer 多数设备把音量钳到 1.0，正增益**静默失效**。
+  double get gainDb => handler.gainDb;
 
-  /// 增益生效（dB → 线性倍率；正值由平台放大，ExoPlayer 支持音量 >1）。
   Future<void> setGainDb(double db) async {
-    _gainDb = db.clamp(-12.0, 12.0);
-    final volume = _dbToVolume(_gainDb);
-    await handler.player.setVolume(volume);
+    await handler.setGainDb(db);
     notifyListeners();
-  }
-
-  static double _dbToVolume(double db) {
-    // 0dB → 1.0；−12dB → 0.25；+12dB → 4.0（平台可能削波，实验性支持）。
-    final v = _pow10(db / 20);
-    return v.clamp(0.0, 4.0);
-  }
-
-  static double _pow10(double x) {
-    // 10^x 简易实现（避免额外依赖 math 已可用——math 未导入，用循环近似）。
-    return (x == 0) ? 1.0 : _exp(x * 2.302585092994046);
-  }
-
-  static double _exp(double x) {
-    // e^x 泰勒近似（范围小，精度足够音量用途）。
-    var sum = 1.0;
-    var term = 1.0;
-    for (var i = 1; i <= 12; i++) {
-      term *= x / i;
-      sum += term;
-    }
-    return sum;
   }
 
   double get speed => handler.player.speed;
@@ -164,7 +165,11 @@ class AudioPlayerProvider extends ChangeNotifier {
 
   List<AudioTrack> get queue => handler.tracks;
 
-  int get currentIndex => handler.player.currentIndex ?? 0;
+  /// 当前队列序号。
+  ///
+  /// 不能用 `player.currentIndex`——单文件源的它恒为 0（同「点任何音轨都播
+  /// 第一首」那条根因），队列弹窗的高亮因此一直钉在第一行。
+  int get currentIndex => handler.currentIndex;
 
   Future<void> jumpTo(int index) async {
     await handler.playTracks(handler.tracks, initialIndex: index);
@@ -212,17 +217,19 @@ class AudioPlayerProvider extends ChangeNotifier {
   }
 
   /// 到点淡出停止（PRD 验收：睡眠定时到点淡出停止播放）。
+  ///
+  /// 淡出走 fadeFactor 系数而不是直接 setVolume：旧实现淡出完 `setVolume(1.0)`
+  /// 会把用户设的音频增益一起冲掉。
   Future<void> _onSleepTimeout() async {
     _sleepTimer = null;
     _sleepAt = null;
-    // 3 秒淡出后暂停。
     const steps = 10;
     for (var i = steps; i >= 1; i--) {
-      await handler.player.setVolume(i / steps);
+      await handler.setFadeFactor(i / steps);
       await Future<void>.delayed(const Duration(milliseconds: 300));
     }
     await pause();
-    await handler.player.setVolume(1.0); // 恢复音量供下次播放。
+    await handler.setFadeFactor(1.0); // 恢复增益与音量。
     notifyListeners();
   }
 
@@ -235,6 +242,7 @@ class AudioPlayerProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _sleepTimer?.cancel();
     lyricController.removeListener(_onLyricLineChanged);
     for (final subscription in _subscriptions) {

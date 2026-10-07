@@ -9,6 +9,7 @@ import '../providers/audio_provider.dart';
 import '../providers/library_provider.dart';
 import '../services/history_service.dart';
 import '../utils/playback_helpers.dart';
+import '../utils/cover_loading.dart';
 import '../utils/ui_tokens.dart';
 import 'audio_player_screen.dart';
 
@@ -179,6 +180,7 @@ class _HistoryTabState extends State<HistoryTab> {
       child = CachedNetworkImage(
           imageUrl: entry.artworkUrl!,
           width: 48, height: 48, fit: BoxFit.cover,
+          memCacheWidth: coverCacheWidthFor(context, 48),
           errorWidget: (_, _, _) => Icon(Icons.album,
               color: scheme.onSurfaceVariant));
     } else {

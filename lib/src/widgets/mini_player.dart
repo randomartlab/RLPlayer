@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 
 import '../providers/audio_provider.dart';
 import '../screens/audio_player_screen.dart';
+import '../utils/cover_loading.dart';
 import '../utils/ui_tokens.dart';
 
 /// 迷你播放条（KikoFlu `mini_player.dart` Android 版移植，PRD §5.3）。
@@ -265,6 +266,7 @@ class _MiniPlayerState extends State<MiniPlayer> {
                     fit: BoxFit.cover,
                     width: 48,
                     height: 48,
+                    memCacheWidth: coverCacheWidthFor(context, 48),
                     placeholder: (context, url) => const SizedBox.shrink(),
                     errorWidget: (context, url, error) =>
                         const Icon(Icons.album, size: 32),

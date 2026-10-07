@@ -11,6 +11,7 @@ import '../providers/mirror_provider.dart';
 import '../providers/online_provider.dart';
 import '../utils/cover_loading.dart';
 import '../utils/paged_request_gate.dart';
+import '../utils/paging.dart';
 import '../utils/ui_tokens.dart';
 import '../widgets/responsive_sheet.dart';
 import 'online_work_detail_screen.dart';
@@ -79,7 +80,7 @@ class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
     } else {
       final online = context.read<OnlineProvider>();
       if (online.works.isEmpty && !online.loading) {
-        unawaited(online.loadMore());
+        unawaited(online.goToPage(1));
       }
     }
   }
@@ -149,11 +150,10 @@ class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
     final pos = _scrollController.position;
     if (pos.pixels >= pos.maxScrollExtent - 400 ||
         pos.pixels >= pos.maxScrollExtent * 0.85) {
-      if (_isCircleMode) {
-        unawaited(_loadCircleMore());
-      } else {
-        unawaited(context.read<OnlineProvider>().loadMore());
-      }
+      // 只社团模式保留自动追加：它是"一个社团的作品集"，规模有限，
+      // 无限滚到底更顺手。全局列表按 2026-10-07 决定改成分页
+      // （T-D01），两套并存时下拉一次会吃两页。
+      if (_isCircleMode) unawaited(_loadCircleMore());
     }
   }
 
@@ -469,14 +469,10 @@ class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
         child: ListView.builder(
           controller: _scrollController,
           padding: const EdgeInsets.symmetric(vertical: UiSpacing.small),
-          itemCount: works.length + (!likedOnly && online.hasMore ? 1 : 0),
+          itemCount: works.length + (!likedOnly && online.totalPages > 1 ? 1 : 0),
           itemBuilder: (context, index) {
             if (index >= works.length) {
-              return _LoadMoreFooter(
-                loading: online.loading,
-                hasMore: online.hasMore,
-                onLoad: () => context.read<OnlineProvider>().loadMore(),
-              );
+              return _PagerFooter(online: online);
             }
             return _OnlineWorkCard(work: works[index], mode: CardMode.list);
           },
@@ -495,14 +491,10 @@ class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
         crossAxisSpacing: UiSpacing.small,
         cacheExtent: kListCacheExtent,
         physics: kAlwaysScrollablePhysics,
-        itemCount: works.length + (!likedOnly && online.hasMore ? 1 : 0),
+        itemCount: works.length + (!likedOnly && online.totalPages > 1 ? 1 : 0),
         itemBuilder: (context, index) {
           if (index >= works.length) {
-            return _LoadMoreFooter(
-              loading: online.loading,
-              hasMore: online.hasMore,
-              onLoad: () => context.read<OnlineProvider>().loadMore(),
-            );
+            return _PagerFooter(online: online);
           }
           if (index % 6 == 0) {
             _prefetchCovers(works
@@ -842,6 +834,104 @@ class _ViewModeIcon extends StatelessWidget {
 
 /// 列表底部加载态（兜底按钮 + 自动触发说明，2026-09-03：
 /// 防止滚动监听失效导致下拉不继续加载）。
+/// 分页条（T-E06 页码跳转 + T-E07 每页条数）。
+///
+/// 只在 totalPages > 1 时才被挂进列表（itemCount 那侧已判过），
+/// 所以这里不再处理"只有一页"的空条。
+class _PagerFooter extends StatelessWidget {
+  const _PagerFooter({required this.online});
+
+  final OnlineProvider online;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final current = online.currentPage;
+    final total = online.totalPages;
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+          horizontal: UiSpacing.small, vertical: UiSpacing.medium),
+      child: Column(
+        children: [
+          Wrap(
+            spacing: UiSpacing.xSmall,
+            runSpacing: UiSpacing.xSmall,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              IconButton(
+                iconSize: UiIconSize.standard,
+                icon: const Icon(Icons.chevron_left),
+                onPressed: online.loading || !canGoPrevious(current, total)
+                    ? null
+                    : () => unawaited(online.goToPage(current - 1)),
+              ),
+              for (final page in pageWindow(current: current, total: total))
+                if (page == null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: Text('…',
+                        style: TextStyle(color: scheme.onSurfaceVariant)),
+                  )
+                else
+                  // 当前页用 ChoiceChip 的选中态：省一套自绘样式，
+                  // 且它与本页排序 chips 同一观感（列表里已有 ChoiceChip）。
+                  ChoiceChip(
+                    label: Text('$page'),
+                    selected: page == current,
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    onSelected: page == current || online.loading
+                        ? null
+                        : (_) => unawaited(online.goToPage(page)),
+                  ),
+              IconButton(
+                iconSize: UiIconSize.standard,
+                icon: const Icon(Icons.chevron_right),
+                onPressed: online.loading || !canGoNext(current, total)
+                    ? null
+                    : () => unawaited(online.goToPage(current + 1)),
+              ),
+            ],
+          ),
+          const SizedBox(height: UiSpacing.xSmall),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text('每页', style: UiTextStyles.supporting),
+              for (final size in OnlineProvider.pageSizes)
+                Padding(
+                  padding: const EdgeInsets.only(left: UiSpacing.xSmall),
+                  child: ActionChip(
+                    label: Text('$size', style: const TextStyle(fontSize: 12)),
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    backgroundColor: size == online.pageSize
+                        ? scheme.secondaryContainer
+                        : null,
+                    onPressed: () => unawaited(online.setPageSize(size)),
+                  ),
+                ),
+              const SizedBox(width: UiSpacing.small),
+              Text('$current / $total 页', style: UiTextStyles.supporting),
+            ],
+          ),
+          // 加载中不再吞掉整条：分页时用户可能正要点页，按钮必须可见可点。
+          if (online.loading)
+            Padding(
+              padding: const EdgeInsets.only(top: UiSpacing.small),
+              child: SizedBox(
+                height: 16,
+                width: 16,
+                child: CircularProgressIndicator(
+                    strokeWidth: 2, color: scheme.primary),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _LoadMoreFooter extends StatelessWidget {
   const _LoadMoreFooter({
     required this.loading,

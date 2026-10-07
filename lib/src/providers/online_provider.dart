@@ -1,9 +1,11 @@
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/online_models.dart';
 import '../providers/library_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../utils/paged_request_gate.dart';
+import '../utils/paging.dart';
 
 /// 详情缓存条目（带取得时间，用于 TTL）。
 class _CachedDetail {
@@ -26,6 +28,14 @@ class OnlineProvider extends ChangeNotifier {
   List<OnlineWork> _works = [];
   int _currentPage = 0;
   int _totalPages = 1;
+
+  /// 每页条数（T-E07）。asmr.one 实测接受任意 pageSize，服务端上限未知，
+  /// 所以给 UI 的选项限定在这几个已验证值内。
+  static const List<int> pageSizes = [20, 40, 80];
+  int _pageSize = 20;
+  int get pageSize => _pageSize;
+  int get currentPage => _currentPage;
+  int get totalPages => _totalPages;
   bool _loading = false;
   String? _error;
 
@@ -112,12 +122,13 @@ class OnlineProvider extends ChangeNotifier {
   String? get error => _error;
   String get order => _order;
 
-  /// 保守分页：服务端 totalPages 异常（=当前页）但上一页满载时仍可继续。
-  bool get hasMore {
-    if (_currentPage < _totalPages) return true;
-    if (_totalPages <= 1 && _works.length >= 20) return true;
-    return false;
-  }
+  /// 有下一页吗（分页语义，给「下一页」按钮用）。
+  ///
+  /// 旧的无限追加在此处有一条"totalPages 异常但上一页满载就继续"的保守兜底；
+  /// 换成整页替换后它必须去掉 —— 那个兜底在分页语义下会放行一次
+  /// `page = totalPages + 1` 的请求，服务端返回空列表，用户看到的是
+  /// "下一页点了变空白"。totalPages 未知（≤1）时一律不许往前翻。
+  bool get hasMore => canGoNext(_currentPage, _totalPages);
 
   /// 已下载作品 RJ 号集合（在线封面墙角标，PRD §5.12）。
   Set<String> get downloadedRjCodes =>
@@ -138,20 +149,25 @@ class OnlineProvider extends ChangeNotifier {
     _totalPages = 1;
     _loading = false;
     notifyListeners();
-    await loadMore();
+    await goToPage(1);
   }
 
-  /// 加载下一页（滚动加载）。
-  Future<void> loadMore() async {
-    if (!hasMore) return;
+  /// 翻到第 [page] 页（T-D01：分页语义 = **替换**当前列表，不是追加）。
+  ///
+  /// 与旧的无限追加互斥：两者并存时下拉一次会吃两页（用户在 10-07 明确
+  /// 选择换成分页、关掉距底 400px 自动追加）。
+  Future<void> goToPage(int page) async {
+    final target = clampPage(page, _totalPages);
+    if (_loading) return;
     final token = _gate.begin();
     _loading = true;
     _error = null;
     notifyListeners();
-
     try {
-      final page = await mirror.api.getWorksFiltered(
-        page: _currentPage + 1,
+      await _restorePageSize();
+      final result = await mirror.api.getWorksFiltered(
+        page: target,
+        pageSize: _pageSize,
         order: _order,
         nsfw: switch (_category) {
           1 => 0,
@@ -162,16 +178,17 @@ class OnlineProvider extends ChangeNotifier {
       );
       // 陈旧响应闸门：条件已变（或已刷新）→ 丢弃，不写进列表。
       if (!_gate.isCurrent(token)) {
-        debugPrint('[Online] 丢弃陈旧结果 第${page.currentPage}页'
+        debugPrint('[Online] 丢弃陈旧结果 第${result.currentPage}页'
             '（条件已切换，token $token 失效）');
         return;
       }
       mirror.reportRequestSuccess();
-      // 去重合并：服务端页间排序漂移会让同一作品出现在两页。
-      _works = mergePagedItems(_works, page.works, idOf: (w) => w.id);
-      _currentPage = page.currentPage;
-      _totalPages = page.totalPages;
-      debugPrint('[Online] 加载第 $_currentPage 页，共 ${_works.length} 作品');
+      // 分页模式下整页替换，不做跨页合并去重（那是追加语义的补丁）。
+      _works = List.of(result.works);
+      _currentPage = result.currentPage;
+      _totalPages = result.totalPages;
+      debugPrint('[Online] 第 $_currentPage/$_totalPages 页，'
+          '${_works.length} 作品，每页 $_pageSize');
     } catch (e) {
       if (!_gate.isCurrent(token)) return;
       mirror.reportRequestFailure();
@@ -184,6 +201,31 @@ class OnlineProvider extends ChangeNotifier {
       }
     }
   }
+
+  /// 每页条数（T-E07）。改完直接回第 1 页：停在第 5 页换条数会导致
+  /// "当前页超出总页数"，界面上是一片空白。
+  Future<void> setPageSize(int size) async {
+    if (!pageSizes.contains(size) || size == _pageSize) return;
+    _pageSize = size;
+    _pageSizeRestored = true;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_pageSizeKey, size);
+    _totalPages = 1; // 条数变了，旧的总页数不再适用（见 clampPage 说明）。
+    await goToPage(1);
+  }
+
+  static const String _pageSizeKey = 'online_page_size';
+  bool _pageSizeRestored = false;
+
+  /// 懒读每页条数：OnlineProvider 是同步构造的，异步读盘只能等在这里。
+  Future<void> _restorePageSize() async {
+    if (_pageSizeRestored) return;
+    _pageSizeRestored = true;
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getInt(_pageSizeKey);
+    if (saved != null && pageSizes.contains(saved)) _pageSize = saved;
+  }
+
 
   /// 作品详情（含文件树；TTL 缓存，[force] 跳过缓存）。
   Future<OnlineWork> getWorkDetail(int workId, {bool force = false}) async {

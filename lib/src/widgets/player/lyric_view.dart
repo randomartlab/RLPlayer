@@ -21,7 +21,38 @@ class LyricController extends ChangeNotifier {
   Duration _offset = Duration.zero;
   int activeIndex = -1;
 
+  /// 译文按**原文文本**索引，不按行号。
+  ///
+  /// 行号对齐在这里是个陷阱：显示用的是平移后的 [_lyrics]，而负偏移会丢掉
+  /// 开头几行（见 [Lyrics.shiftedBy]），按 raw 行号存的译文数组会整体错位，
+  /// 表现成"切了译文但每行都是别句的翻译"。按文本查表则天然免疫偏移与丢行。
+  Map<String, String>? _translated;
+
+  /// 当前是否显示译文（T-B02 原/译切换）。
+  bool showTranslated = false;
+
+  /// 整篇翻译进行中（用于按钮态与进度显示）。
+  bool translating = false;
+  int translatedCount = 0;
+  int translationTotal = 0;
+
   Lyrics? get lyrics => _lyrics;
+
+  /// 是否已有译文可切换。
+  bool get hasTranslation => _translated != null && !_translated!.isEmpty;
+
+  /// 一行该显示什么文本：开了译文且有该句译文就用译文，否则原文。
+  ///
+  /// 全屏歌词、迷你条当前行、封面下那一行、悬浮歌词**都走这里**：
+  /// 少接一处就会出现"全屏是译文、迷你条还是原文"的两套显示。
+  /// 未译成的行回落原文，而不是留空——整篇切换后出现空白行更难解释。
+  String displayText(String original) {
+    final map = _translated;
+    if (!showTranslated || map == null) return original;
+    // 收集待译行时做过 trim，所以这里也要按 trim 兜一次：只查原样的话，
+    // 行首带空格的字幕永远查不到译文，表现成"切了译文只有部分行变了"。
+    return map[original] ?? map[original.trim()] ?? original;
+  }
 
   /// 原始字幕（未平移）。另存时若要保留原样可用它。
   Lyrics? get rawLyrics => _raw;
@@ -34,22 +65,62 @@ class LyricController extends ChangeNotifier {
   /// 偏移导致被丢掉的行数（早于 0 时刻的字幕行）。
   int get droppedLines => _raw == null ? 0 : _raw!.droppedByShift(_offset);
 
-  /// 当前活动行文本（迷你播放条歌词行同源）。
+  /// 当前活动行文本（迷你播放条、封面下那一行、悬浮歌词同源）。
+  ///
+  /// 走 [displayText]：否则切了译文只有全屏歌词跟着变，迷你条与封面下
+  /// 那行还是原文，同屏两套文本。
   String? get activeText {
     if (!hasLyrics || activeIndex < 0) return null;
-    return _lyrics!.lines[activeIndex].text;
+    return displayText(_lyrics!.lines[activeIndex].text);
   }
 
   set lyrics(Lyrics? value) {
     _raw = value;
     // 换字幕必须清掉上一次的偏移：控制器是全局共享的（播放器 + 悬浮歌词
     // 同一实例），不清的话给 A 曲调的 +2s 会跟着带到 B 曲，表现为
-    // "换了一首歌字幕又对不上了"。
+    // "换了一首歌字幕又对不上了"。译文同理——留着会让 B 曲显示 A 曲的字。
     _offset = Duration.zero;
+    _translated = null;
+    showTranslated = false;
+    translating = false;
+    translatedCount = 0;
+    translationTotal = 0;
     _rebuild();
     activeIndex = -1;
     notifyListeners();
   }
+
+  /// 写入整篇译文（[map] 键 = 原文文本）。空 map 视为"没译出任何东西"，
+  /// 清掉状态并留在原文；传 null 是显式清除。
+  void setTranslation(Map<String, String>? map) {
+    if (map == null || map.isEmpty) {
+      _translated = null;
+      showTranslated = false;
+    } else {
+      _translated = Map.of(map);
+      showTranslated = true;
+    }
+    notifyListeners();
+  }
+
+  /// 原/译切换：已有译文就来回切，没有就返回 false 让调用方发起翻译。
+  bool toggleTranslation() {
+    if (!hasTranslation) return false;
+    showTranslated = !showTranslated;
+    notifyListeners();
+    return true;
+  }
+
+  /// 翻译状态回调（进度、开始、结束）。
+  void reportTranslation({int? done, int? total, bool? running}) {
+    if (done != null) translatedCount = done;
+    if (total != null) translationTotal = total;
+    if (running != null) translating = running;
+    notifyListeners();
+  }
+
+  /// 译文表快照（另存双语字幕用）。未翻译过返回 null。
+  Map<String, String>? get translationMap => _translated;
 
   /// 设置时间轴偏移：平移整条字幕时间轴。
   ///
@@ -278,7 +349,8 @@ class _LyricViewState extends State<LyricView> {
               borderRadius: BorderRadius.circular(UiRadii.control),
             ),
             child: Text(
-              line.text,
+              // 原/译切换在同一处生效（T-B02）：displayText 未开译文时就是原文。
+              controller.displayText(line.text),
               // 逐字符断行（不做单词边界保护），避免超长 CJK 串溢出（PRD §4.7）。
               softWrap: true,
               textAlign: TextAlign.center,

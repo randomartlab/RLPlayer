@@ -155,6 +155,18 @@ class SettingsScreen extends StatelessWidget {
               ),
               ListTile(
                 leading: _LeadingIcon(
+                    icon: Icons.auto_awesome_outlined, context: context),
+                title: const Text('翻译后自动存入字幕库'),
+                subtitle: const Text(
+                    '整篇翻译完成后，把「原文+译文」双语字幕存进字幕库；'
+                    '关就只在本次播放显示'),
+                trailing: Switch(
+                  value: prefs.autoSaveTranslation,
+                  onChanged: prefs.setAutoSaveTranslation,
+                ),
+              ),
+              ListTile(
+                leading: _LeadingIcon(
                     icon: Icons.cleaning_services_outlined, context: context),
                 title: const Text('清理元数据缓存'),
                 subtitle: const Text('清空 NetMeta 表与网络封面（本地数据不受影响）'),

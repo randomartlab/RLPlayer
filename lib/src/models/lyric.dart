@@ -140,6 +140,33 @@ class Lyrics {
     return buffer.toString();
   }
 
+  /// 导出双语 LRC：原文行在前、译文行紧随其后。
+  ///
+  /// 为什么不写同一个时间戳：[Lyrics.parse] 允许重复时间戳保留多行，但
+  /// 两行戳相同时 `[...lines]..sort(...)` 的相对顺序**没有保证**（Dart 的
+  /// List.sort 不稳定），"当前行"会在原文与译文之间随机跳。译文行往后挪
+  /// 一个百分秒（10ms，人眼无差别）换来确定的先后。
+  /// 挪 1ms 不行：`.lrc` 只有百分秒粒度，1ms 会被 [_stamp] 截成同一戳。
+  ///
+  /// 也不是"只存译文"：那样原文永久丢失，播放器里再无切回原文的可能。
+  /// 没有译文的行不重复输出原文（否则会看到两行一模一样的字）。
+  String toBilingualLrc(Map<String, String> translation) {
+    if (lines.isEmpty) return '';
+    final buffer = StringBuffer();
+    final sorted = [...lines]
+      ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+    for (final line in sorted) {
+      buffer.writeln('[${_stamp(line.timestamp)}]${line.text}');
+      final translated = translation[line.text] ?? translation[line.text.trim()];
+      if (translated != null && translated.trim() != line.text.trim()) {
+        buffer.writeln(
+            '[${_stamp(line.timestamp + const Duration(milliseconds: 10))}]'
+            '$translated');
+      }
+    }
+    return buffer.toString();
+  }
+
   static String _stamp(Duration t) {
     final total = t.inMilliseconds.clamp(0, 0x7FFFFFFF);
     final minutes = (total ~/ 60000).toString().padLeft(2, '0');

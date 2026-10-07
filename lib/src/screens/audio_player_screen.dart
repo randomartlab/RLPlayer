@@ -14,6 +14,8 @@ import '../providers/audio_provider.dart';
 import '../providers/subtitle_library_provider.dart';
 import '../services/scan_rules.dart';
 import '../services/subtitle_formats.dart';
+import '../services/lyric_translation.dart';
+import '../services/subtitle_library_service.dart';
 import '../services/subtitle_parser.dart';
 import '../services/subtitle_resolver.dart';
 import '../providers/preferences_provider.dart';
@@ -660,6 +662,45 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
                 );
               },
             ),
+            // 整篇翻译 / 原译切换（T-B02）。
+            ListenableBuilder(
+              listenable: _lyricController,
+              builder: (context, _) {
+                final c = _lyricController;
+                return IconButton(
+                  icon: c.translating
+                      ? SizedBox(
+                          width: UiIconSize.standard,
+                          height: UiIconSize.standard,
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              const CircularProgressIndicator(strokeWidth: 2),
+                              Text(
+                                '${c.translationTotal == 0 ? '' : c.translatedCount}',
+                                style: UiTextStyles.filterChipLabel,
+                              ),
+                            ],
+                          ),
+                        )
+                      : Icon(
+                          c.showTranslated
+                              ? Icons.translate
+                              : Icons.text_fields_outlined,
+                          color: c.hasTranslation
+                              ? Theme.of(context).colorScheme.primary
+                              : null,
+                        ),
+                  iconSize: UiIconSize.standard,
+                  tooltip: c.translating
+                      ? '翻译中 ${c.translatedCount}/${c.translationTotal}'
+                      : c.hasTranslation
+                          ? (c.showTranslated ? '显示原文' : '显示译文')
+                          : '翻译整篇字幕',
+                  onPressed: c.translating ? null : _translateOrToggle,
+                );
+              },
+            ),
             IconButton(
               icon: const Icon(Icons.lyrics_outlined),
               iconSize: UiIconSize.standard,
@@ -725,6 +766,89 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
           content: Text('需要「显示在其他应用上层」权限，请在系统设置中授予后重试'),
           duration: Duration(seconds: 4)));
     }
+  }
+
+  /// 整篇翻译的请求序号：用户在翻译途中切歌时，旧结果必须丢弃，
+  /// 否则 B 曲会显示 A 曲的译文（同一份按文本查表的映射，看着还挺像成功）。
+  int _translationRequest = 0;
+
+  /// 翻译按钮（T-B02）：已有译文就地切换，没有就整篇翻译。
+  Future<void> _translateOrToggle() async {
+    final controller = _lyricController;
+    if (!controller.hasLyrics) {
+      _snack('这条音轨没有字幕可翻译');
+      return;
+    }
+    if (controller.toggleTranslation()) return;
+
+    final audio = context.read<AudioPlayerProvider>();
+    final trackId = audio.currentTrack?.id;
+    final raw = controller.rawLyrics;
+    if (raw == null || raw.isEmpty) return;
+
+    final requestId = ++_translationRequest;
+    controller.reportTranslation(running: true, done: 0, total: 0);
+    final result = await translateLyrics(
+      raw,
+      batch: defaultBatch,
+      onProgress: (done, total) {
+        if (requestId == _translationRequest) {
+          controller.reportTranslation(done: done, total: total);
+        }
+      },
+    );
+    if (!mounted) return;
+    // 切歌或又发起了新翻译：这份结果已经不该显示了。
+    if (requestId != _translationRequest ||
+        context.read<AudioPlayerProvider>().currentTrack?.id != trackId) {
+      return;
+    }
+    controller.reportTranslation(running: false);
+    if (result.isEmpty) {
+      _snack(result.error == null
+          ? '没有需要翻译的内容（字幕已是中文）'
+          : '翻译失败：${result.error}');
+      return;
+    }
+    controller.setTranslation(result.map);
+    _snack('已翻译 ${result.translatedCount}/${result.attempted} 句'
+        '（未译到的行显示原文）');
+    await _maybeSaveBilingual(raw, result.map);
+  }
+
+  /// 按偏好把双语字幕存进字幕库。
+  ///
+  /// 存的是**原文 + 译文两行**，不是只存译文：只存译文会让原文永久丢失，
+  /// 播放器里再也切不回原文。
+  Future<void> _maybeSaveBilingual(
+      Lyrics raw, Map<String, String> map) async {
+    if (!context.read<PreferencesProvider>().autoSaveTranslation) return;
+    final source = _subtitleSourcePath;
+    if (source == null) {
+      _snack('当前字幕没有可写回的文件，未存入字幕库');
+      return;
+    }
+    try {
+      final library = context.read<SubtitleLibraryProvider>();
+      final entry = await saveAdjustedLyrics(
+        lrcContent: raw.toBilingualLrc(map),
+        sourcePath: source,
+        sourceName: _subtitleSourceName.isEmpty ? '字幕' : _subtitleSourceName,
+        db: library.dbProvider(),
+      );
+      if (!mounted) return;
+      _snack('双语字幕已存入字幕库：${entry.relativePath}');
+    } on SubtitleLibraryException catch (e) {
+      if (mounted) _snack('存入字幕库失败：${e.message}');
+    } catch (e) {
+      if (mounted) _snack('存入字幕库失败：$e');
+    }
+  }
+
+  void _snack(String text) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text), duration: const Duration(seconds: 3)));
   }
 
   /// 字幕调轴（T-B01）。

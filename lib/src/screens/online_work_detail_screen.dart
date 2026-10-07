@@ -13,6 +13,7 @@ import '../providers/download_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/online_provider.dart';
+import '../utils/cover_loading.dart';
 import '../utils/ui_tokens.dart';
 import '../widgets/comment_section.dart';
 import '../widgets/translation_toggle_button.dart';
@@ -148,37 +149,71 @@ class _OnlineWorkDetailScreenState extends State<OnlineWorkDetailScreen> {
     );
   }
 
-  Future<void> _loadDetail() async {
+  /// 下拉刷新（T-F05 在线版）：绕开详情缓存，元数据与文件树并行重取。
+  Future<void> _refreshAll() async {
+    await _loadDetail(force: true);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(_error == null
+          ? '已刷新（详情 + 文件树）'
+          : '刷新未完成：$_error'),
+      duration: const Duration(seconds: 2),
+    ));
+  }
+
+  Future<void> _loadDetail({bool force = false}) async {
     // 先取依赖（await 前取 context，避免 async gap lint）。
     final online = context.read<OnlineProvider>();
     final api = context.read<MirrorProvider>().api;
 
     setState(() {
       _loading = true;
+      _tracksLoading = true;
       _error = null;
     });
-    try {
-      final detail = await online.getWorkDetail(widget.work.id);
-      if (mounted) setState(() => _detail = detail);
-    } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
-    } finally {
-      if (mounted) setState(() => _loading = false);
+
+    // 元数据与文件树**并行**拉（对齐 kikoflu T-F05：旧实现串行，
+    // 详情页可交互时间约等于两次网络往返之和）。
+    // force = true 时绕开 24h 详情缓存（下拉刷新/手动重试的语义）。
+    final results = await Future.wait([
+      online.getWorkDetail(widget.work.id, force: force).then<Object?>(
+          (work) => work).catchError((Object e) => e),
+      api.getTracks(widget.work.id).then<Object?>((t) => t).catchError(
+          (Object e) => e),
+    ]);
+
+    final detailOrError = results[0];
+    if (!mounted) return;
+    if (detailOrError is OnlineWork) {
+      setState(() {
+        _detail = detailOrError;
+        _loading = false;
+      });
+    } else {
+      // 详情失败不牵连文件树：仍把轨道渲染出来（旧行为如此，能放就别让人卡住），
+      // 只把错误挂出来供重试。
+      setState(() {
+        _error = detailOrError.toString();
+        _loading = false;
+      });
     }
-    // 文件树独立接口（/api/tracks/{id}）。
-    try {
-      final tracks = await api.getTracks(widget.work.id);
-      if (mounted) {
-        setState(() {
-          _tracks = tracks;
-          _subtitleCount = _countByExt(tracks, const {'.srt', '.vtt'});
-          _lyricCount = _countByExt(tracks, const {'.lrc'});
-        });
-      }
-    } catch (_) {
-      if (mounted) setState(() => _tracks = const []);
-    } finally {
-      if (mounted) setState(() => _tracksLoading = false);
+
+    final tracksOrError = results[1];
+    if (!mounted) return;
+    if (tracksOrError is List<OnlineFileNode>) {
+      setState(() {
+        _tracks = tracksOrError;
+        _subtitleCount = _countByExt(
+            tracksOrError,
+            const {'.srt', '.vtt', '.ass', '.sbv', '.ttml'});
+        _lyricCount = _countByExt(tracksOrError, const {'.lrc'});
+        _tracksLoading = false;
+      });
+    } else {
+      setState(() {
+        _tracks = const [];
+        _tracksLoading = false;
+      });
     }
   }
 
@@ -211,7 +246,8 @@ class _OnlineWorkDetailScreenState extends State<OnlineWorkDetailScreen> {
 
     final audioNodes = _OnlineFileTree.flatten(_tracks!);
     final subtitleNodes =
-        _flattenByExts(_tracks!, const {'.vtt', '.srt', '.lrc'});
+        _flattenByExts(
+            _tracks!, const {'.vtt', '.srt', '.lrc', '.ass', '.ssa', '.sbv', '.ttml'});
 
     // 本地库按 RJ 号回填（用户约定：在线播放优先用本地已有的歌词/字幕）。
     final localNodes = await _localNodesForRj(detail.rjCode);
@@ -283,7 +319,9 @@ class _OnlineWorkDetailScreenState extends State<OnlineWorkDetailScreen> {
     // （名+音频扩展）——该站字幕命名常态为「歌名.mp3.vtt」「歌名.mp3.lrc」。
     for (final subtitle in subtitles) {
       var name = subtitle.title.toLowerCase();
-      for (final ext in const ['.vtt', '.srt', '.lrc']) {
+      for (final ext in const [
+      '.vtt', '.srt', '.lrc', '.ass', '.ssa', '.sbv', '.ttml'
+    ]) {
         if (name.endsWith(ext)) {
           name = name.substring(0, name.length - ext.length);
           break;
@@ -310,7 +348,9 @@ class _OnlineWorkDetailScreenState extends State<OnlineWorkDetailScreen> {
   /// 字幕名双层剥离：先去字幕扩展（.vtt/.srt/.lrc），再去音频扩展
   /// （.mp3/.wav/.flac/.m4a 等），得到内容基础名。
   String _stripSubtitleExt(String name) {
-    for (final ext in const ['.vtt', '.srt', '.lrc']) {
+    for (final ext in const [
+      '.vtt', '.srt', '.lrc', '.ass', '.ssa', '.sbv', '.ttml'
+    ]) {
       if (name.endsWith(ext)) {
         name = name.substring(0, name.length - ext.length);
         break;
@@ -416,7 +456,9 @@ class _OnlineWorkDetailScreenState extends State<OnlineWorkDetailScreen> {
           ),
         ],
       ),
-      body: _loading
+      body: RefreshIndicator(
+        onRefresh: _refreshAll,
+        child: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
               ? _buildError(context)
@@ -457,6 +499,8 @@ class _OnlineWorkDetailScreenState extends State<OnlineWorkDetailScreen> {
                               child: CachedNetworkImage(
                                 imageUrl: mirror.api.coverUrl(work.id),
                                 fit: BoxFit.cover,
+                                memCacheWidth: coverCacheWidthFor(context,
+                                    constraints.maxWidth.clamp(0, 480).toDouble()),
                                 placeholder: (context, url) => Container(
                                     color: scheme.surfaceContainerHighest),
                                 errorWidget: (context, url, error) => Container(
@@ -635,6 +679,7 @@ class _OnlineWorkDetailScreenState extends State<OnlineWorkDetailScreen> {
                       ),
                   ],
                 ),
+      ), // RefreshIndicator（T-F05 下拉刷新）
     );
   }
 
@@ -665,7 +710,7 @@ class _OnlineWorkDetailScreenState extends State<OnlineWorkDetailScreen> {
                 style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: UiSpacing.large),
             FilledButton.icon(
-              onPressed: _loadDetail,
+              onPressed: () => _loadDetail(force: true),
               icon: const Icon(Icons.refresh),
               label: const Text('重试'),
             ),
@@ -776,7 +821,11 @@ class _OnlineFileTreeState extends State<_OnlineFileTree> {
     final lower = name.toLowerCase();
     return lower.endsWith('.srt') ||
         lower.endsWith('.vtt') ||
-        lower.endsWith('.lrc');
+        lower.endsWith('.lrc') ||
+        lower.endsWith('.ass') ||
+        lower.endsWith('.ssa') ||
+        lower.endsWith('.sbv') ||
+        lower.endsWith('.ttml');
   }
 
   /// 视频文件扩展名（预览播放，2026-09-03）。

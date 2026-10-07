@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/work.dart';
+import '../services/scan_rules.dart';
 import '../utils/ui_tokens.dart';
 
 /// 可折叠文件树（PRD §5.5 ⑩ / UI 规范 §5.2）。
@@ -8,7 +9,8 @@ import '../utils/ui_tokens.dart';
 /// - 每级缩进 20dp，文件名 14sp，层级图标 20dp；
 /// - 音轨行：名称（两行自适应换行，§4.7）+ 时长 + 已关联歌词/字幕小图标；
 /// - 点击音轨 → 播放并进入全屏播放器；
-/// - 目录默认收起，点按展开。
+/// - 目录默认收起，点按展开；但会自动展开到"主文件夹"（音轨最多的目录），
+///   免得每部作品都要手点两三层（T-F09）。
 class FileTreeView extends StatefulWidget {
   const FileTreeView({
     super.key,
@@ -40,7 +42,32 @@ class _FileTreeViewState extends State<FileTreeView> {
   @override
   void initState() {
     super.initState();
-    // 目录默认收起（用户约定：文件树直接可见，目录点按展开）。
+    _autoExpandMainFolder();
+  }
+
+  @override
+  void didUpdateWidget(covariant FileTreeView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 换了作品（节点集合变了）→ 重新判定主文件夹，而不是沿用上一次的展开状态。
+    if (!identical(oldWidget.nodes, widget.nodes)) {
+      _expandedDirs.clear();
+      _autoExpandMainFolder();
+    }
+  }
+
+  /// 目录默认收起，但**自动展开到"主文件夹"**（音轨最多的那层）。
+  /// 若音轨就在根层，则什么都不展开，维持原有观感。
+  void _autoExpandMainFolder() {
+    final main = identifyMainFolderFrom(
+      widget.nodes,
+      isDirectory: (n) => n.isDirectory,
+      isAudio: (n) =>
+          !n.isDirectory && !n.isSubtitleFile && !n.isImageFile && !n.isVideoFile,
+      isSubtitle: (n) => n.isSubtitleFile,
+      parentPath: (n) => n.parentPath,
+    );
+    if (main == null) return;
+    _expandedDirs.addAll(expandChainOf(main));
   }
 
   /// 渲染 parentPath 下的直属节点（目录需展开才渲染子级）。

@@ -17,6 +17,7 @@ import '../services/translation_service.dart';
 import '../providers/audio_provider.dart';
 import '../providers/library_provider.dart';
 import '../utils/playback_helpers.dart';
+import '../utils/cover_loading.dart';
 import '../utils/ui_tokens.dart';
 import '../widgets/comment_section.dart';
 import '../widgets/work_status_bar.dart';
@@ -202,6 +203,31 @@ class _WorkDetailScreenState extends State<WorkDetailScreen> {
   }
 
   /// M11 网络参考信息（PRD §5.5：本地信息优先，网络参考只补充显示在下方独立区块）。
+  /// 下拉刷新（T-F05 本地版）：网络参考信息与库内记录**并行**重取。
+  ///
+  /// 说明：这里"文件树"这一源走的是数据库重读（`reloadWork`）——
+  /// 按单个作品重新扫描磁盘目录的能力目前项目里没有（只有整库 rescan），
+  /// 所以本方法不会重扫文件，只刷新元数据与库内状态。
+  Future<void> _refreshAll() async {
+    final library = context.read<LibraryProvider>();
+    final results = await Future.wait([
+      _loadNetMeta(forceRefresh: true).then<Object?>(
+          (_) => 'meta').catchError((Object e) => e),
+      library.reloadWork(widget.work.id).then<Object?>((w) => w).catchError(
+          (Object e) => e),
+    ]);
+    if (!mounted) return;
+    final reloaded = results[1];
+    if (reloaded is Work) setState(() => _workOverride = reloaded);
+    final metaResult = results[0];
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(metaResult is String
+          ? '已刷新（网络参考信息 + 库内记录）'
+          : '刷新未完成：$metaResult'),
+      duration: const Duration(seconds: 2),
+    ));
+  }
+
   Future<void> _loadNetMeta({bool forceRefresh = false}) async {
     // 优先取补录后的覆盖对象（手动填写 RJ 后 widget.work 仍旧，
     // 实机反馈 2026-09-02：补录后不拉取）。
@@ -485,7 +511,9 @@ class _WorkDetailScreenState extends State<WorkDetailScreen> {
           ),
         ],
       ),
-      body: ListView(
+      body: RefreshIndicator(
+        onRefresh: _refreshAll,
+        child: ListView(
         key: const PageStorageKey('work_detail_${0}'),
         padding: const EdgeInsets.fromLTRB(
             UiSpacing.large, UiSpacing.small, UiSpacing.large, UiSpacing.xLarge),
@@ -494,6 +522,11 @@ class _WorkDetailScreenState extends State<WorkDetailScreen> {
           Center(
             child: Hero(
               tag: 'work_cover_${work.id}',
+              // 飞行途中复用来源卡片的那张图（T-F06）：否则 Hero 会用目标端
+              // 尚未解码完成的封面，过渡瞬间露出转圈/占位块。
+              flightShuttleBuilder: (flightContext, animation, direction,
+                      fromContext, toContext) =>
+                  (fromContext.widget as Hero).child,
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final width =
@@ -875,6 +908,7 @@ class _WorkDetailScreenState extends State<WorkDetailScreen> {
           ],
         ],
       ),
+      ), // RefreshIndicator（T-F05 下拉刷新）
     );
   }
 }
@@ -1040,6 +1074,7 @@ class _OnlineRelatedCard extends StatelessWidget {
                 child: CachedNetworkImage(
                   imageUrl: mirror.api.coverUrl(work.id),
                   fit: BoxFit.cover,
+                  memCacheWidth: coverCacheWidthForColumns(context, columns: 2),
                   placeholder: (context, url) =>
                       Container(color: scheme.surfaceContainerHighest),
                   errorWidget: (context, url, error) => Container(

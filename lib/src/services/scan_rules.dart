@@ -21,11 +21,79 @@ const Set<String> audioExtensions = {
 };
 
 /// 歌词 / 字幕扩展名。
+///
+/// 补齐 ASS/SSA（压制组字幕）、SBV（YouTube 抓取）、TTML（官方站点常给）：
+/// 此前这些文件即便和音轨同名也不会被关联，用户看到的是"无字幕"。
 const String lyricExtension = '.lrc';
-const Set<String> subtitleExtensions = {'.vtt', '.srt'};
+const Set<String> subtitleExtensions = {
+  '.vtt', '.srt', '.ass', '.ssa', '.sbv', '.ttml'
+};
 
 /// 封面图片扩展名。
 const Set<String> imageExtensions = {'.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.avif'};
+
+/// 主文件夹自动识别（T-F09，移植 kikoflu `identifyMainFolder` 思路）。
+///
+/// 场景：文件树里真正放音频的常常是某个子目录（`AudioWorks/`、`MP3/`、`FLAC/`），
+/// 其余是封面、说明 PDF、字幕。此前目录一律默认收起，用户每次都要点多两层
+/// 才看到能播的轨道。规则：音轨最多的目录优先；并列时字幕多的优先；
+/// 再并列取路径靠前者。返回 null = 音轨就在根层，不需要展开任何东西。
+///
+/// 输入用泛型 + 取值函数，避免和 `FileNode` / `OnlineFileNode` 两套模型耦合。
+String? identifyMainFolderFrom<T>(
+  List<T> nodes, {
+  required bool Function(T node) isDirectory,
+  required bool Function(T node) isAudio,
+  required bool Function(T node) isSubtitle,
+  required String Function(T node) parentPath,
+}) {
+  final audioCount = <String, int>{};
+  final captionCount = <String, int>{};
+  final firstSeen = <String, int>{};
+  var order = 0;
+  for (final node in nodes) {
+    if (isDirectory(node)) continue;
+    final dir = normalizeParentPath(parentPath(node));
+    firstSeen.putIfAbsent(dir, () => order++);
+    if (isAudio(node)) {
+      audioCount[dir] = (audioCount[dir] ?? 0) + 1;
+    } else if (isSubtitle(node)) {
+      captionCount[dir] = (captionCount[dir] ?? 0) + 1;
+    }
+  }
+  if (audioCount.isEmpty) return null;
+  final ranked = audioCount.entries.toList()
+    ..sort((a, b) {
+      final byAudio = b.value.compareTo(a.value);
+      if (byAudio != 0) return byAudio;
+      final byCaption =
+          (captionCount[b.key] ?? 0).compareTo(captionCount[a.key] ?? 0);
+      if (byCaption != 0) return byCaption;
+      // 显式按首次出现顺序决胜：Dart 的 List.sort 不保证稳定，
+      // 不能依赖"并列时保留原序"。
+      return (firstSeen[a.key] ?? 0).compareTo(firstSeen[b.key] ?? 0);
+    });
+  final best = ranked.first.key;
+  // 音轨就在根层 → 无需展开。
+  if (best.isEmpty) return null;
+  return best;
+}
+
+/// 历史数据兼容：parent_path 为 '.'（M2–M5 期间扫描产物）等价于根。
+String normalizeParentPath(String parentPath) =>
+    (parentPath.isEmpty || parentPath == '.') ? '' : parentPath;
+
+/// 某目录路径的祖先链（自顶向下），用于逐层展开。
+List<String> expandChainOf(String dirPath) {
+  if (dirPath.isEmpty) return const [];
+  final out = <String>[];
+  var prefix = '';
+  for (final segment in dirPath.split('/')) {
+    prefix = prefix.isEmpty ? segment : '$prefix/$segment';
+    out.add(prefix);
+  }
+  return out;
+}
 
 /// metadata.json 候选文件名（Kikoeru 导出格式为主，PRD 决策 7）。
 const Set<String> metadataFileNames = {

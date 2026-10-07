@@ -22,7 +22,10 @@ class Lyrics {
   /// 解析不出任何时间戳行时返回 null。
   static Lyrics? parse(String content) {
     final lines = <LyricLine>[];
-    final timestampRegex = RegExp(r'\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]');
+    // 同时支持 `[mm:ss.xx]` 与 `[hh:mm:ss.xx]`（后者在导出的歌词文件里很常见，
+    // 此前正则不认，整份歌词会被判为"解析不出"）。
+    final timestampRegex = RegExp(
+        r'\[(\d{1,3}):(\d{1,2})(?::(\d{1,2}))?(?:[.:](\d{1,3}))?\]');
     final enhancedRegex = RegExp(r'<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>');
 
     for (final rawLine in content.split(RegExp(r'\r?\n'))) {
@@ -34,15 +37,21 @@ class Lyrics {
       text = text.replaceAll(enhancedRegex, '').trim();
 
       for (final match in matches) {
-        final minutes = int.parse(match.group(1)!);
-        final seconds = int.parse(match.group(2)!);
-        final fractionRaw = match.group(3) ?? '0';
+        final first = int.parse(match.group(1)!);
+        final second = int.parse(match.group(2)!);
+        final third = match.group(3);
+        // 有第三段 → hh:mm:ss；否则 → mm:ss。
+        final hours = third != null ? first : 0;
+        final minutes = third != null ? second : first;
+        final seconds = third != null ? int.parse(third) : second;
+        final fractionRaw = match.group(4) ?? '0';
         // 分数位按位数归一化：".5" = 500ms，".05" = 50ms，".005" = 5ms。
         final fraction = fractionRaw.length <= 3
             ? int.parse(fractionRaw.padRight(3, '0'))
             : int.parse(fractionRaw.substring(0, 3));
         final timestamp = Duration(
-          milliseconds: minutes * 60000 + seconds * 1000 + fraction,
+          milliseconds:
+              hours * 3600000 + minutes * 60000 + seconds * 1000 + fraction,
         );
         lines.add(LyricLine(timestamp: timestamp, text: text));
       }

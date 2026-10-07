@@ -10,7 +10,7 @@ import 'package:video_player/video_player.dart';
 
 import '../models/lyric.dart';
 import '../services/scan_rules.dart' show decodeTextWithFallback;
-import '../services/subtitle_parser.dart' show parseVttOrSrt;
+import '../services/subtitle_formats.dart';
 import '../utils/ui_tokens.dart';
 
 class VideoPreviewScreen extends StatefulWidget {
@@ -67,15 +67,15 @@ class _VideoPreviewScreenState extends State<VideoPreviewScreen> {
     final path = widget.path;
     if (path == null || widget.mode != _VideoSource.file) return;
     final base = path.substring(0, path.lastIndexOf('.'));
-    for (final ext in const ['.lrc', '.vtt', '.srt']) {
+    for (final ext in const [
+      '.lrc', '.vtt', '.srt', '.ass', '.ssa', '.sbv', '.ttml'
+    ]) {
       final f = File('$base$ext');
       if (!await f.exists()) continue;
       try {
         final content = decodeTextWithFallback(await f.readAsBytes());
         if (content == null) continue;
-        final parsed = ext == '.lrc'
-            ? Lyrics.parse(content)
-            : parseVttOrSrt(content);
+        final parsed = parseSubtitle(content, filePath: f.path);
         if (parsed != null && !parsed.isEmpty && mounted) {
           setState(() => _lyrics = parsed);
           _startTicker();

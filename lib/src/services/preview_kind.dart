@@ -112,7 +112,11 @@ PreviewKind _byExt(String path) {
   }
   if (lower.endsWith('.lrc') ||
       lower.endsWith('.srt') ||
-      lower.endsWith('.vtt')) {
+      lower.endsWith('.vtt') ||
+      lower.endsWith('.ass') ||
+      lower.endsWith('.ssa') ||
+      lower.endsWith('.sbv') ||
+      lower.endsWith('.ttml')) {
     return PreviewKind.subtitle;
   }
   return PreviewKind.other;

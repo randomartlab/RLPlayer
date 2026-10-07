@@ -9,7 +9,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
-import '../services/subtitle_parser.dart';
+import '../services/subtitle_formats.dart';
 import '../services/scan_rules.dart' show decodeTextWithFallback;
 import '../utils/ui_tokens.dart';
 
@@ -68,8 +68,8 @@ class _SubtitlePreviewScreenState extends State<SubtitlePreviewScreen> {
 
   /// 解析为预览行（时间戳 + 文本）。
   List<_PreviewLine> _parse(String content) {
-    // VTT/SRT → Lyrics 时间轴。
-    final parsed = parseVttOrSrt(content);
+    // 多格式解析（vtt/srt/ass/sbv/ttml/lrc，按内容嗅探）。
+    final parsed = parseSubtitle(content);
     if (parsed != null && parsed.lines.isNotEmpty) {
       return parsed.lines
           .map((l) => _PreviewLine(

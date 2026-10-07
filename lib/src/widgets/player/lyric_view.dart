@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../providers/player_lyric_settings.dart';
 import '../../providers/ui_settings_provider.dart';
 
 import '../../models/lyric.dart';
@@ -247,9 +248,11 @@ class _LyricViewState extends State<LyricView> {
     final scheme = Theme.of(context).colorScheme;
     final line = lyrics.lines[index];
     final isActive = index == controller.activeIndex;
-    // 歌词独立字体缩放（用户设置，不影响其他界面）。
+    // 歌词独立字体缩放（用户设置，不影响其他界面）与全屏档基准字号相乘：
+    // 一个是倍率、一个是基准，两者职责不同，不互相覆盖（T-B03）。
     final fontScale =
         context.watch<UiSettingsProvider>().lyricFontScale;
+    final style = context.watch<PlayerLyricSettingsProvider>().settings;
 
       return GestureDetector(
           // 点击歌词行 → 立即 seek 到该行（用户反馈：点击歌词跳转进度）。
@@ -280,10 +283,12 @@ class _LyricViewState extends State<LyricView> {
               softWrap: true,
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: (isActive ? 18 : 16) * fontScale,
+                fontSize: isActive
+                    ? style.fullActiveFontSize * fontScale
+                    : style.fullInactiveFontSize * fontScale,
                 fontWeight: isActive ? FontWeight.bold : FontWeight.w400,
                 color: isActive ? scheme.primary : scheme.onSurfaceVariant,
-                height: 1.5,
+                height: style.fullLineHeight,
               ),
             ),
           ),

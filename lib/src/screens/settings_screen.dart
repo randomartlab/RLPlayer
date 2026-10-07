@@ -14,6 +14,7 @@ import '../utils/app_constants.dart';
 import '../utils/ui_tokens.dart';
 import 'folder_picker_screen.dart';
 import 'help_screen.dart';
+import 'lyric_style_sheet.dart';
 import 'log_screen.dart';
 import 'mirror_management_screen.dart';
 import 'package:kiko_local/src/services/net_meta_service.dart';
@@ -293,6 +294,14 @@ class SettingsScreen extends StatelessWidget {
                 ),
                 trailing: Text(
                     '${(uiSettings.lyricFontScale * 100).toInt()}%'),
+              ),
+              ListTile(
+                leading: _LeadingIcon(
+                    icon: Icons.format_size_outlined, context: context),
+                title: const Text('字幕样式分档'),
+                subtitle: const Text('迷你条 / 封面下方 / 全屏，三档各自调'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => showLyricStyleSheet(context),
               ),
             ],
           ),

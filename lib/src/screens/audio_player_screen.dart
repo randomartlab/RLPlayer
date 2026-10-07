@@ -19,6 +19,7 @@ import '../services/subtitle_resolver.dart';
 import '../providers/preferences_provider.dart';
 import '../utils/cover_loading.dart';
 import '../utils/ui_tokens.dart';
+import '../widgets/player/cover_lyric_line.dart';
 import '../widgets/player/lyric_view.dart';
 import '../widgets/player/playlist_dialog.dart';
 import '../widgets/player/subtitle_offset_sheet.dart';
@@ -354,12 +355,27 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
               children: [
                 KeyedSubtree(
                   key: const ValueKey('cover'),
-                  child: Center(
-                    child: _buildCover(
-                      context,
-                      track,
-                      maxHeight: MediaQuery.sizeOf(context).height * 0.4,
-                    ),
+                  // 封面页底部挂当前字幕行（T-B04）；只在封面页显示 ——
+                  // 歌词页本身就是全屏歌词，再压一行是重复且吃高度。
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: Center(
+                          child: _buildCover(
+                            context,
+                            track,
+                            maxHeight: MediaQuery.sizeOf(context).height * 0.4,
+                          ),
+                        ),
+                      ),
+                      CoverLyricLine(
+                        controller: _lyricController,
+                        // AudioTrack.artist 存的就是所属作品标题（见
+                        // playback_helpers.tracksOf），所以回落"专辑名"直接可用。
+                        albumName: track?.artist,
+                      ),
+                      const SizedBox(height: UiSpacing.small),
+                    ],
                   ),
                 ),
                 LyricView(

@@ -7,7 +7,10 @@ import 'package:just_audio/just_audio.dart' show ProcessingState;
 import 'package:provider/provider.dart';
 
 import '../providers/audio_provider.dart';
+import '../providers/player_lyric_settings.dart';
+import '../providers/ui_settings_provider.dart';
 import '../screens/audio_player_screen.dart';
+import 'player/lyric_view.dart';
 import '../utils/cover_loading.dart';
 import '../utils/ui_tokens.dart';
 
@@ -101,6 +104,9 @@ class _MiniPlayerState extends State<MiniPlayer> {
                     ),
                   ),
                   // 主行：封面 + 信息 + 三控制按钮，高度 68dp（72 − 4）。
+                  // 不在此处做 72/88 两态：外层 Column 是 mainAxisSize.min，
+                  // 下面那行当前歌词自己按有词/无词决定占不占 16dp，
+                  // 总高自然就是 4+68=72 或 4+68+16=88（PRD §5.3）。
                   SizedBox(
                     height: 68,
                     child: Padding(
@@ -211,6 +217,9 @@ class _MiniPlayerState extends State<MiniPlayer> {
                       ),
                     ),
                   ),
+                  // 当前歌词行（T-B03 mini 档）：无歌词时整行不占位，
+                  // 总高自然回到 72dp。
+                  _MiniLyricLine(controller: audio.lyricController),
                 ],
               );
             },
@@ -284,6 +293,45 @@ class _MiniPlayerState extends State<MiniPlayer> {
   void _openFullScreenPlayer(BuildContext context) {
     Navigator.of(context).push(
       _PlayerPageRoute(builder: (context) => const AudioPlayerScreen()),
+    );
+  }
+}
+
+/// 迷你条上的当前歌词行（T-B03 mini 档）。
+///
+/// 无歌词时返回 SizedBox.shrink()：整条高度因此从 88dp 回到 72dp
+/// （外层 Column 是 mainAxisSize.min），而不是留一行空白。
+class _MiniLyricLine extends StatelessWidget {
+  const _MiniLyricLine({required this.controller});
+
+  final LyricController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!controller.hasLyrics) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final settings = context.watch<PlayerLyricSettingsProvider>().settings;
+        final scale = context.watch<UiSettingsProvider>().lyricFontScale;
+        return SizedBox(
+          height: 16,
+          child: Padding(
+            // 与封面/控制按钮那两列左对齐（进度条 4 + 主行 68 = 72，本行 16 → 88）。
+            padding: const EdgeInsets.symmetric(horizontal: UiSpacing.large),
+            child: Text(
+              controller.activeText ?? '♪',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: settings.miniFontSize * scale,
+                height: settings.miniLineHeight,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

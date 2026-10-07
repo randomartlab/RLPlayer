@@ -15,6 +15,7 @@ import 'src/providers/subtitle_library_provider.dart';
 import 'src/providers/mirror_provider.dart';
 import 'src/providers/online_provider.dart';
 import 'src/providers/playlist_provider.dart';
+import 'src/providers/player_lyric_settings.dart';
 import 'src/providers/preferences_provider.dart';
 import 'src/providers/theme_mode.dart';
 import 'src/providers/theme_provider.dart';
@@ -188,6 +189,8 @@ class KikoLocalApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => LibraryProvider()),
         ChangeNotifierProvider(create: (_) => MirrorProvider()),
         ChangeNotifierProvider(create: (_) => PreferencesProvider()),
+        // 字幕样式三档（T-B03）与封面下当前行（T-B04）的样式来源。
+        ChangeNotifierProvider(create: (_) => PlayerLyricSettingsProvider()),
       ],
       child: DynamicColorBuilder(
         builder: (lightDynamic, darkDynamic) {

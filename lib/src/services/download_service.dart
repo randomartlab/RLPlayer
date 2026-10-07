@@ -144,29 +144,72 @@ class DownloadService {
     final target = p.join(workRoot(task), task.relativePath);
     await Directory(p.dirname(target)).create(recursive: true);
 
+    // 幂等：目标已存在且非空 → 视为已下载（此前注释写了"跳过"但没实现，
+    // 实际每次都重新拉一遍并覆写）。
+    final existing = File(target);
+    if (await existing.exists() && await existing.length() > 0) {
+      task.status = DownloadStatus.completed;
+      task.progress = 1;
+      debugPrint('[Download] 已存在，跳过: ${task.workDirName}/${task.relativePath}');
+      _notify();
+      _pump();
+      return;
+    }
+
+    // 原子落盘：先写 `<目标>.part`，校验通过后 rename。
+    // 旧实现直写目标路径 + `validateStatus < 500`，于是 404 的错误页 HTML
+    // 会被当成音频写进本地库 → 入库后播放才炸（静默腐坏，最难查的那种）。
+    final partFile = File('$target.part');
+    if (await partFile.exists()) {
+      await partFile.delete(); // 上次中断的半截文件
+    }
+
     final cancelToken = CancelToken();
     _running[task] = cancelToken;
+    var lastNotifyAt = DateTime.fromMillisecondsSinceEpoch(0);
 
     try {
-      await _dio.download(
+      final response = await _dio.download(
         task.url,
-        target,
+        partFile.path,
         cancelToken: cancelToken,
         options: Options(
-          // 已存在且完整则跳过（简单幂等；断点续传后续用 Range 实现）。
-          validateStatus: (status) => status != null && status < 500,
+          // 只接受 2xx；其余一律失败，不落任何内容到库。
+          validateStatus: (status) => status != null && status >= 200 && status < 300,
         ),
         onReceiveProgress: (received, total) {
           task.receivedBytes = received;
-          if (total > 0) {
-            task.progress = received / total;
+          if (total > 0) task.progress = received / total;
+          // 进度回调节流 500ms：旧实现每个 chunk 都 notifyListeners，
+          // 并发下载时下载页/迷你条整树反复重建。
+          final now = DateTime.now();
+          if (now.difference(lastNotifyAt).inMilliseconds >= 500) {
+            lastNotifyAt = now;
+            _notify();
           }
-          _notify();
         },
       );
+
+      // 大小校验：Content-Length 与实到字节必须一致，否则是截断。
+      final declared = int.tryParse(
+              response.headers.value(Headers.contentLengthHeader) ?? '') ??
+          0;
+      final actual = await partFile.length();
+      if (actual == 0) {
+        throw StateError('下载内容为空');
+      }
+      if (declared > 0 && actual != declared) {
+        throw StateError('大小不符：声明 $declared，实到 $actual');
+      }
+      if (declared <= 0) {
+        debugPrint('[Download] 无 Content-Length，跳过大小校验: ${task.fileName}');
+      }
+
+      await partFile.rename(target); // 校验通过才"可见"
+      task.receivedBytes = actual;
       task.status = DownloadStatus.completed;
       task.progress = 1;
-      debugPrint('[Download] 完成: ${task.workDirName}/${task.relativePath}');
+      debugPrint('[Download] 完成: ${task.workDirName}/${task.relativePath} ($actual 字节)');
     } on DioException catch (e) {
       if (CancelToken.isCancel(e)) {
         task.status = DownloadStatus.cancelled;
@@ -175,13 +218,24 @@ class DownloadService {
         task.error = e.message ?? e.toString();
         debugPrint('[Download] 失败: ${task.fileName} $e');
       }
+      _deletePartQuietly(partFile);
     } catch (e) {
       task.status = DownloadStatus.failed;
       task.error = e.toString();
+      debugPrint('[Download] 落盘校验失败: ${task.fileName} $e');
+      _deletePartQuietly(partFile);
     } finally {
       _running.remove(task);
       _notify();
       _pump();
+    }
+  }
+
+  static void _deletePartQuietly(File file) {
+    try {
+      if (file.existsSync()) file.deleteSync();
+    } catch (e) {
+      debugPrint('[Download] 临时文件清理失败（不阻塞）：$e');
     }
   }
 

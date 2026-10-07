@@ -82,6 +82,17 @@ class WorkCover extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final coverPath = work.coverPath;
+    return _buildBody(context, coverPath, scheme);
+  }
+
+  /// 防社死（T-H02）**故意不糊这里**。
+  ///
+  /// WorkCover 是封面墙的每个格子：糊掉它等于用户主动浏览自己的库时
+  /// 看到满屏糊图，功能直接不可用。防社死要挡的是"播放中被人瞥到"的
+  /// 那几处（通知栏/锁屏/播放器大封面/迷你条），不是库本身。
+  /// 标题同理不做应用内替换——那会让用户找不到自己的作品。
+  Widget _buildBody(
+      BuildContext context, String? coverPath, ColorScheme scheme) {
 
     // 解码宽度按"这一格实际多宽"算，而不是写死 640：
     // 封面墙一列只有 ~180dp，用 640 解码等于多解 3~4 倍的像素。

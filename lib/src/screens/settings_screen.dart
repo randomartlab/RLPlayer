@@ -10,11 +10,13 @@ import '../providers/mirror_provider.dart';
 import '../providers/theme_mode.dart';
 import '../providers/theme_provider.dart';
 import '../providers/ui_settings_provider.dart';
+import '../services/privacy_mode.dart';
 import '../utils/app_constants.dart';
 import '../utils/ui_tokens.dart';
 import 'folder_picker_screen.dart';
 import 'help_screen.dart';
 import 'lyric_style_sheet.dart';
+import 'privacy_mode_settings_screen.dart';
 import 'log_screen.dart';
 import 'mirror_management_screen.dart';
 import 'package:kiko_local/src/services/net_meta_service.dart';
@@ -162,6 +164,21 @@ class SettingsScreen extends StatelessWidget {
                 trailing: Switch(
                   value: prefs.keepScreenAwake,
                   onChanged: prefs.setKeepScreenAwake,
+                ),
+              ),
+              ListTile(
+                leading: _LeadingIcon(
+                    icon: Icons.privacy_tip_outlined, context: context),
+                title: const Text('防社死模式'),
+                subtitle: Text(context.watch<PrivacyModeStore>().current.enabled
+                    ? '已开启：通知栏与封面都会隐去作品信息'
+                    : '隐去通知栏/锁屏的作品信息并模糊封面'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (context) =>
+                        const PrivacyModeSettingsScreen(),
+                  ),
                 ),
               ),
               ListTile(

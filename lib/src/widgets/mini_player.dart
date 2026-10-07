@@ -13,6 +13,7 @@ import '../screens/audio_player_screen.dart';
 import 'player/lyric_view.dart';
 import '../utils/cover_loading.dart';
 import '../utils/ui_tokens.dart';
+import 'privacy_cover_blur.dart';
 
 /// 迷你播放条（KikoFlu `mini_player.dart` Android 版移植，PRD §5.3）。
 ///
@@ -286,7 +287,9 @@ class _MiniPlayerState extends State<MiniPlayer> {
 
     return Hero(
       tag: 'audio_player_artwork_${track?.id ?? 'none'}',
-      child: image,
+      // 防社死（T-H02）：迷你条挂在主框架底部，是"搁桌上被人瞥到"的
+      // 另一处，所以与播放器大封面一样糊掉。圆角取封面的 r8。
+      child: PrivacyCoverBlur(borderRadius: UiRadii.control, child: image),
     );
   }
 

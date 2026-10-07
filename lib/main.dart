@@ -12,6 +12,7 @@ import 'src/providers/audio_provider.dart';
 import 'src/providers/download_provider.dart';
 import 'src/providers/library_provider.dart';
 import 'src/providers/subtitle_library_provider.dart';
+import 'src/services/privacy_mode.dart';
 import 'src/providers/mirror_provider.dart';
 import 'src/providers/online_provider.dart';
 import 'src/providers/playlist_provider.dart';
@@ -196,6 +197,9 @@ class KikoLocalApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => PreferencesProvider()),
         // 字幕样式三档（T-B03）与封面下当前行（T-B04）的样式来源。
         ChangeNotifierProvider(create: (_) => PlayerLyricSettingsProvider()),
+        // 防社死（T-H02/H03）：单例 store —— 设置页 watch 它，播放内核
+        // （不是 widget，拿不到 context）直接读 PrivacyModeStore.instance。
+        ChangeNotifierProvider(create: (_) => PrivacyModeStore.instance),
       ],
       child: DynamicColorBuilder(
         builder: (lightDynamic, darkDynamic) {

@@ -24,6 +24,7 @@ import '../utils/ui_tokens.dart';
 import '../widgets/player/cover_lyric_line.dart';
 import '../widgets/player/lyric_view.dart';
 import '../widgets/player/playlist_dialog.dart';
+import '../widgets/privacy_cover_blur.dart';
 import '../widgets/player/subtitle_offset_sheet.dart';
 
 /// 全屏播放器（KikoFlu `audio_player_screen.dart` Android 版骨架，PRD §5.6）。
@@ -499,7 +500,16 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
       onLongPress: () => setState(() => _immersive = true),
       child: Hero(
         tag: 'audio_player_artwork_${track?.id ?? 'none'}',
-        child: ConstrainedBox(constraints: constraints, child: cover),
+        // 防社死（T-H02）应用内只糊**播放器大封面**这一处：这是手机搁桌上
+        // 最容易被瞥见的画面。库里的封面墙不糊（那是用户主动浏览自己的库，
+        // 糊掉就不可用了）；标题文字也不替换（用户需要能确认在听什么）。
+        child: ConstrainedBox(
+          constraints: constraints,
+          child: PrivacyCoverBlur(
+            borderRadius: UiRadii.card,
+            child: cover,
+          ),
+        ),
       ),
     );
   }

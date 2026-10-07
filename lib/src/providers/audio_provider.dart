@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:just_audio/just_audio.dart' show LoopMode, PlayerState;
 
+import '../services/privacy_mode.dart';
 import '../services/screen_awake_service.dart';
 import '../services/floating_lyric_service.dart';
 import '../widgets/player/lyric_view.dart';
@@ -40,6 +41,13 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
         notifyListeners();
       }),
     ]);
+
+    // 防社死开关一改，通知栏的标题/艺术家/封面就得立刻重发：
+    // 只在切歌时刷新的话，用户拉下通知栏看到的还是旧的那一套，
+    // 而这正是他关掉功能后最想马上确认的地方。
+    PrivacyModeStore.instance.addListener(_onPrivacyChanged);
+    _privacyUnlisten =
+        () => PrivacyModeStore.instance.removeListener(_onPrivacyChanged);
 
     // 生命周期：切后台/被挂起立即落断点（否则被系统杀掉丢最后几分钟进度）。
     WidgetsBinding.instance.addObserver(this);
@@ -79,6 +87,13 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   final List<StreamSubscription<dynamic>> _subscriptions = [];
   final List<StreamSubscription<Duration>> _lyricSubscriptions = [];
+
+  /// 退订防社死监听（ChangeNotifier 的 add/remove 必须是**同一个**函数
+  /// 引用，所以用具名方法 tear-off 而不是就地闭包——闭包每次都是新实例，
+  /// removeListener 会静默失败，留下一个永不释放的监听）。
+  VoidCallback? _privacyUnlisten;
+
+  void _onPrivacyChanged() => unawaited(handler.refreshPrivacyArtwork());
 
   /// 全局歌词控制器（悬浮歌词/播放器共用；播放器页面只负责填充歌词数据）。
   final LyricController lyricController = LyricController();
@@ -338,6 +353,7 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _privacyUnlisten?.call();
     _sleepTimer?.cancel();
     lyricController.removeListener(_onLyricLineChanged);
     for (final subscription in _subscriptions) {

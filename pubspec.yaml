@@ -56,6 +56,9 @@ dependencies:
   archive: ^4.3.0
   # 播放时屏幕常亮（T-A07）
   wakelock_plus: ^1.2.8
+  # 通知栏封面高斯模糊（T-H03）。lock 已因传递依赖解析到 4.10.1，
+  # 提为直接依赖避免上游换版本时解码/模糊 API 被动变更。
+  image: ^4.10.1
   # just_audio_media_kit_orig: ^2.1.0
 
 dev_dependencies:

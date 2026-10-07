@@ -6,7 +6,9 @@ import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../models/audio_track.dart';
+import 'cover_blur.dart';
 import 'playback_session_store.dart';
+import 'privacy_mode.dart';
 
 /// 播放内核服务（KikoFlu 播放组合沿用：just_audio + audio_service）。
 ///
@@ -325,6 +327,9 @@ class AudioPlayerHandler extends BaseAudioHandler {
     );
   }
 
+  /// 通知栏封面的隐私处理结果（null = 不挂封面）。
+  Uri? _privacyArtUri;
+
   /// 元数据与音源解耦：MediaItem 取值失败只记日志，
   /// 不能让"封面/标题拿不到"变成"这首歌放不了"。
   void _notifyPlaybackState() {
@@ -334,15 +339,70 @@ class AudioPlayerHandler extends BaseAudioHandler {
         mediaItem.add(null);
         return;
       }
+      final privacy = PrivacyModeStore.instance.current;
       mediaItem.add(MediaItem(
         id: track.id,
-        title: track.title,
-        artist: track.artist,
+        // 防社死（T-H03）：标题与艺术家一起换/一起隐。只换标题不隐艺术家
+        // 等于露一半——ASMR 的社团名本身就够认出来是什么作品。
+        title: privacy.titleOverride() ?? track.title,
+        artist: privacy.hidesArtist ? null : track.artist,
+        artUri: _privacyArtUri ?? _plainArtUri(track),
         duration: _player.duration,
       ));
     } catch (e) {
       debugPrint('[Audio] MediaItem 更新失败（不影响播放）：$e');
     }
+  }
+
+  /// 未开启封面模糊时的通知栏封面。
+  static Uri? _plainArtUri(AudioTrack track) {
+    final path = track.artworkPath;
+    if (path != null && path.isNotEmpty) {
+      try {
+        return Uri.file(path);
+      } catch (_) {
+        return null;
+      }
+    }
+    final url = track.artworkUrl;
+    if (url == null || !url.startsWith('http')) return null;
+    return Uri.tryParse(url);
+  }
+
+  /// 按防社死设置重算通知栏封面（切歌与设置变更都要调）。
+  ///
+  /// **失败/无法处理时一律"没有封面"，绝不回落到清晰原图**：用户开这个
+  /// 功能就是不想让人瞥见封面内容，糊不住还照原样显示比空封面严重得多。
+  /// 网络封面在这里也不挂：要先下载再解码再模糊，链路上任何一步都可能慢，
+  /// 而"下载完成前那一瞬显示清晰封面"是漏洞，不是性能问题。
+  Future<void> refreshPrivacyArtwork() async {
+    final track = currentTrack;
+    final privacy = PrivacyModeStore.instance.current;
+    if (track == null) {
+      _privacyArtUri = null;
+      _notifyPlaybackState();
+      return;
+    }
+    if (!privacy.coverShouldBlur) {
+      _privacyArtUri = null; // 交回 _plainArtUri 的原始逻辑。
+      _notifyPlaybackState();
+      return;
+    }
+    final path = track.artworkPath;
+    if (path == null || path.isEmpty) {
+      _privacyArtUri = null;
+      _notifyPlaybackState();
+      return;
+    }
+    final blurred = await CoverBlur.blurFile(path);
+    // 算完可能已经切歌/关了开关：按当前曲目再判一次，不用过期结果。
+    final now = currentTrack;
+    if (now?.id != track.id ||
+        !PrivacyModeStore.instance.current.coverShouldBlur) {
+      return;
+    }
+    _privacyArtUri = blurred == null ? null : Uri.tryParse('file://$blurred');
+    _notifyPlaybackState();
   }
 
   /// 设置队列并从 [initialIndex] 开始播放。
@@ -363,6 +423,11 @@ class AudioPlayerHandler extends BaseAudioHandler {
     try {
       _currentIndex = index;
       final track = _queue[index];
+      // 换曲先清掉上一首的隐私封面，并把通知栏重发一次：否则新曲的
+      // 标题已经换了、封面还是上一首糊过的那张（audio_service 不刷新
+      // artUri 就一直挂着旧图）。
+      _privacyArtUri = null;
+      unawaited(refreshPrivacyArtwork());
       final source = _sourceFor(track);
       await _player.setAudioSource(
         source,

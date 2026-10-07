@@ -103,6 +103,22 @@ class _SearchScreenState extends State<SearchScreen> {
     await prefs.setStringList(_historyKey, updated);
   }
 
+  /// 删单条历史（左滑触发）。写盘与内存同步一起做完，
+  /// 否则下次进页面这条"已删的"又回来了。
+  Future<void> _removeHistory(String serialized) async {
+    final updated = _history.where((h) => h != serialized).toList();
+    if (mounted) setState(() => _history = updated);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_historyKey, updated);
+  }
+
+  Future<void> _clearHistory() async {
+    if (_history.isEmpty) return;
+    if (mounted) setState(() => _history = const []);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_historyKey);
+  }
+
   String _serializeConditions() {
     return _conditions
         .map((c) =>
@@ -874,17 +890,41 @@ class _SearchScreenState extends State<SearchScreen> {
     if (_history.isNotEmpty) {
       return ListView(
         children: [
-          const Padding(
-            padding: EdgeInsets.all(UiSpacing.medium),
-            child: Text('最近搜索',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+                UiSpacing.medium, UiSpacing.medium, UiSpacing.small, 0),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text('最近搜索',
+                      style: TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w500)),
+                ),
+                TextButton(
+                    onPressed: _clearHistory, child: const Text('清空')),
+              ],
+            ),
           ),
           for (final h in _history)
-            ListTile(
-              dense: true,
-              leading: const Icon(Icons.history, size: 18),
-              title: Text(h, maxLines: 2, overflow: TextOverflow.ellipsis),
-              onTap: () => _restoreHistory(h),
+            // 左滑删单条（T-E10）：以前只能整份清空，而历史只留 10 条，
+            // 想删掉一条误搜的就得全推倒重来。
+            Dismissible(
+              key: ValueKey('search_history_$h'),
+              direction: DismissDirection.endToStart,
+              onDismissed: (_) => unawaited(_removeHistory(h)),
+              background: Container(
+                alignment: Alignment.centerRight,
+                color: Theme.of(context).colorScheme.errorContainer,
+                padding: const EdgeInsets.only(right: UiSpacing.large),
+                child: Icon(Icons.delete_outline,
+                    color: Theme.of(context).colorScheme.onErrorContainer),
+              ),
+              child: ListTile(
+                dense: true,
+                leading: const Icon(Icons.history, size: 18),
+                title: Text(h, maxLines: 2, overflow: TextOverflow.ellipsis),
+                onTap: () => _restoreHistory(h),
+              ),
             ),
         ],
       );

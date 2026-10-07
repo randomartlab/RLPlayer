@@ -84,4 +84,67 @@ class Lyrics {
     }
     return result;
   }
+
+  /// 整体平移时间轴（T-B01 调轴）。
+  ///
+  /// [offset] 为正 = 字幕往后推（听感上"字幕来早了"要给正值）。
+  ///
+  /// 平移后**早于 0 时刻的行会被丢掉**而不是钳到 0：钳住会让开头几行全部
+  /// 挤在 0 时刻、随播放一起闪，比少显示几行更误导人。这只发生在往前推
+  /// （负偏移）时；丢了几行由 [droppedByShift] 报给调用方，必须告知用户。
+  Lyrics shiftedBy(Duration offset) {
+    if (offset == Duration.zero) return this;
+    final out = <LyricLine>[];
+    for (final line in lines) {
+      final next = line.timestamp + offset;
+      if (next.isNegative) continue;
+      out.add(LyricLine(timestamp: next, text: line.text));
+    }
+    return Lyrics(lines: out);
+  }
+
+  /// 被 [shiftedBy] 丢掉的行数（早于 0 的行）。
+  /// 只有**往前推**（负偏移）才会把行推出时间轴起点；往后推只会让首行
+  /// 变晚，不会丢行。
+  ///
+  /// 早先这里写的是 `offset.isNegative → return 0`，方向整个反了：正负
+  /// 两种情况都返回 0，于是 UI 上"开头 N 句已被推掉"永远不会显示，
+  /// 用户看到的是"调完轴头几句字幕没了"却没有任何解释。
+  int droppedByShift(Duration offset) {
+    if (!offset.isNegative) return 0;
+    return lines
+        .where((line) => (line.timestamp + offset).isNegative)
+        .length;
+  }
+
+  /// 导出为 LRC 文本（调轴结果落盘用，T-B01）。
+  ///
+  /// 时间戳写 `[mm:ss.xx]`（百分秒）：这是圈内最通用的写法，多数播放器
+  /// 与本站的 `.lrc` 都是这个格式。空歌词返回空串——**不返回一份只有
+  /// 头部信息的空文件**，那种文件看着像成功了，打开才发现什么都没有。
+  String toLrc({String? title, String? artist}) {
+    if (lines.isEmpty) return '';
+    final buffer = StringBuffer();
+    if (title != null && title.trim().isNotEmpty) {
+      buffer.writeln('[ti:${title.trim()}]');
+    }
+    if (artist != null && artist.trim().isNotEmpty) {
+      buffer.writeln('[ar:${artist.trim()}]');
+    }
+    // 按时间升序写（调用方可能已经过了 seek，顺序不该依赖传入时机）。
+    final sorted = [...lines]
+      ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+    for (final line in sorted) {
+      buffer.writeln('[${_stamp(line.timestamp)}]${line.text}');
+    }
+    return buffer.toString();
+  }
+
+  static String _stamp(Duration t) {
+    final total = t.inMilliseconds.clamp(0, 0x7FFFFFFF);
+    final minutes = (total ~/ 60000).toString().padLeft(2, '0');
+    final seconds = ((total ~/ 1000) % 60).toString().padLeft(2, '0');
+    final centis = ((total % 1000) ~/ 10).toString().padLeft(2, '0');
+    return '$minutes:$seconds.$centis';
+  }
 }

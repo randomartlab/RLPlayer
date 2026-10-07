@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart' show LoopMode;
@@ -12,14 +11,17 @@ import 'package:provider/provider.dart';
 import '../models/audio_track.dart';
 import '../models/lyric.dart';
 import '../providers/audio_provider.dart';
+import '../providers/subtitle_library_provider.dart';
 import '../services/scan_rules.dart';
 import '../services/subtitle_formats.dart';
 import '../services/subtitle_parser.dart';
+import '../services/subtitle_resolver.dart';
 import '../providers/preferences_provider.dart';
 import '../utils/cover_loading.dart';
 import '../utils/ui_tokens.dart';
 import '../widgets/player/lyric_view.dart';
 import '../widgets/player/playlist_dialog.dart';
+import '../widgets/player/subtitle_offset_sheet.dart';
 
 /// 全屏播放器（KikoFlu `audio_player_screen.dart` Android 版骨架，PRD §5.6）。
 ///
@@ -62,7 +64,6 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
   double _dragValue = 0.0;
   Duration _position = Duration.zero;
   Duration? _duration;
-  String? _lyricsTrackId;
 
   /// 字幕/歌词统一解析：按扩展名与内容嗅探（lrc/vtt/srt/ass/sbv/ttml）。
   Lyrics? _parseAnySubtitle(String content, {String? path}) {
@@ -108,57 +109,118 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
     super.dispose();
   }
 
-  Future<void> _loadLyricsForCurrentTrack() async {
-    final track = context.read<AudioPlayerProvider>().currentTrack;
-    final lyricPath = track?.lyricPath;
+  /// 用于"换曲/换手动字幕才重载"的判据。
+  ///
+  /// 只看 track.id 不够：用户在字幕库里点了「加载为字幕」，音轨 id 没变，
+  /// 但该用哪份字幕变了。
+  String? _subtitleKey;
 
-    // 字幕/歌词三级降级：本地 lrc → 本地 vtt/srt → 在线字幕 URL。
-    if (lyricPath == null) {
-      // 字幕双轨解析：lrc（Lyrics.parse）→ vtt/srt（parseVttOrSrt），
-      // 覆盖全部字幕格式（实机反馈 2026-09-01：在线 .lrc 字幕被 vtt 解析
-      // 器吞掉导致"无歌词"）。
-      final subtitlePath = track?.subtitlePath;
-      if (subtitlePath != null) {
-        try {
-          final text = await File(subtitlePath).readAsString();
-          if (mounted) {
-            setState(() =>
-                _lyricController.lyrics = _parseAnySubtitle(text));
-          }
-        } catch (_) {
-          _lyricController.lyrics = null;
-        }
-        return;
-      }
-      final subtitleUrl = track?.subtitleUrl;
-      if (subtitleUrl != null) {
-        try {
-          final response = await Dio().get<String>(subtitleUrl);
-          final text = response.data;
-          if (mounted) {
-            setState(() => _lyricController.lyrics =
-                text == null ? null : _parseAnySubtitle(text));
-          }
-        } catch (_) {
-          if (mounted) setState(() => _lyricController.lyrics = null);
-        }
-      } else {
-        _lyricController.lyrics = null;
+  static String? _subtitleKeyOf(AudioTrack? track, String? manualPath) =>
+      track == null ? null : '${track.id}|${manualPath ?? ''}';
+
+  /// 当前字幕的来源路径（调轴另存时靠它推断作品号与基础名）。
+  ///
+  /// 在线字幕没有本地路径，退化成用音轨显示名命名——那份字幕要匹配
+  /// 的就是这条音轨，用它的名字落盘才是对的。
+  String? _subtitleSourcePath;
+
+  /// 当前字幕的显示名（在线字幕没有本地文件名时，另存靠它决定落盘名）。
+  String _subtitleSourceName = '';
+
+  /// 当前字幕是否本来就来自字幕库（决定另存按钮要说"覆盖"还是"存入"）。
+  bool _subtitleOverwritesLibrary = false;
+
+  /// 匹配用的音轨名。
+  ///
+  /// 本地取**含扩展**的文件名：三层匹配的第〇层比的正是完整名，
+  /// `歌名.mp3.lrc` 这种该站常见命名只有拿 `歌名.mp3` 去比才命中。
+  /// 在线音轨的 stream URL 里没有文件名，只能用已去扩展的 title
+  /// （此时靠第一/二层命中 `歌名.vtt`、`歌名.lrc`）。
+  String _matchNameOf(AudioTrack track) {
+    final source = track.source;
+    if (!source.startsWith('http') && !source.startsWith('asset:')) {
+      final slash = source.lastIndexOf('/');
+      final name = slash < 0 ? source : source.substring(slash + 1);
+      if (name.contains('.')) return name;
+    }
+    return track.title;
+  }
+
+  /// 取当前音轨该显示的字幕（T-B06 自动加载 / T-B07 手动 / T-B08 优先级）。
+  Future<void> _loadLyricsForCurrentTrack() async {
+    final audio = context.read<AudioPlayerProvider>();
+    final track = audio.currentTrack;
+    if (track == null) {
+      if (mounted) setState(() => _lyricController.lyrics = null);
+      return;
+    }
+    // 字幕库要参与匹配，所以先保证它已加载：冷启动直接进播放页时没人
+    // 打开过字幕库 Tab，不保证的话导入的字幕静默不生效。
+    final library = context.read<SubtitleLibraryProvider>();
+    await library.ensureLoaded();
+    final manualPath = audio.manualSubtitleFor(track.id);
+    final resolved = resolveSubtitle(
+      manualPath: manualPath,
+      audioName: _matchNameOf(track),
+      // 只喂中央库那一源：合并列表里也挂着同目录条目，一起交给匹配会让
+      // 同目录那份被判成 origin=library，日志与"字幕来自哪里"就误导人。
+      libraryEntries: library.libraryEntries,
+      // 同目录那份：lrc 优先，其次扫描期关联到的字幕。
+      sidecarPath: track.lyricPath ?? track.subtitlePath,
+      libraryFirst: library.subtitleLibraryFirst,
+      remoteUrl: track.subtitleUrl,
+    );
+    // 竞态闸门：等字幕库这段时间里用户可能已经切歌，旧结果不能覆盖新曲。
+    if (!mounted) return;
+    if (_subtitleKeyOf(track, manualPath) !=
+        _subtitleKeyOf(audio.currentTrack,
+            audio.manualSubtitleFor(audio.currentTrack?.id))) {
+      return;
+    }
+    // 记住来源：调轴另存要靠它推断作品号与基础名（另存的文件必须与
+    // 音轨同基础名，否则那份字幕从此匹配不上）。
+    _subtitleSourcePath = resolved.path ?? resolved.url;
+    _subtitleSourceName = resolved.displayName ?? track.title;
+    // 字幕本来就在字幕库里 → 另存会覆盖同一份文件，UI 必须说实话。
+    _subtitleOverwritesLibrary = resolved.origin == SubtitleOrigin.library;
+    // 字幕来源进日志（设置 → 应用内日志）：「我导入了字幕为什么不显示」
+    // 是这一功能最常见的问题，没有这一行只能靠猜。
+    debugPrint('[Subtitle] ${track.title} ← ${resolved.origin.name}'
+        ' ${resolved.displayName ?? resolved.url ?? '无'}');
+    await _applySubtitle(resolved);
+  }
+
+  Future<void> _applySubtitle(ResolvedSubtitle resolved) async {
+    if (resolved.isNone) {
+      setState(() => _lyricController.lyrics = null);
+      return;
+    }
+    if (resolved.isRemote) {
+      try {
+        final response = await Dio().get<String>(resolved.url!);
+        final text = response.data;
+        if (!mounted) return;
+        setState(() => _lyricController.lyrics =
+            text == null ? null : _parseAnySubtitle(text, path: resolved.url));
+      } catch (_) {
+        if (mounted) setState(() => _lyricController.lyrics = null);
       }
       return;
     }
+    final path = resolved.path!;
     try {
       // 编码嗅探：UTF-8 → Shift-JIS → GBK（PRD §5.9.2）。
-      final bytes = lyricPath.startsWith('asset:')
-          ? (await rootBundle.load(lyricPath.substring('asset:'.length)))
+      final bytes = path.startsWith('asset:')
+          ? (await rootBundle.load(path.substring('asset:'.length)))
               .buffer
               .asInt8List()
-          : await File(lyricPath).readAsBytes();
+          : await File(path).readAsBytes();
       final content = decodeTextWithFallback(bytes);
-      _lyricController.lyrics =
-          content == null ? null : _parseAnySubtitle(content, path: lyricPath);
+      if (!mounted) return;
+      setState(() => _lyricController.lyrics =
+          content == null ? null : _parseAnySubtitle(content, path: path));
     } catch (_) {
-      _lyricController.lyrics = null;
+      if (mounted) setState(() => _lyricController.lyrics = null);
     }
   }
 
@@ -183,10 +245,14 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
     final track = audio.currentTrack;
     final scheme = Theme.of(context).colorScheme;
 
-    // 换曲时重新加载歌词（本地同名 lrc 关联，M2 起由识别引擎提供）。
-    if (track?.id != _lyricsTrackId) {
-      _lyricsTrackId = track?.id;
-      _loadLyricsForCurrentTrack();
+    // 换曲、或在字幕库里改了「加载为字幕」时重新决策该显示哪份字幕。
+    // 判据含手动字幕：只比 track.id 的话，用户点完「加载为字幕」页面
+    // 不动（音轨没变），得退出重进才生效。
+    final subtitleKey =
+        _subtitleKeyOf(track, audio.manualSubtitleFor(track?.id));
+    if (subtitleKey != _subtitleKey) {
+      _subtitleKey = subtitleKey;
+      unawaited(_loadLyricsForCurrentTrack());
     }
 
     // 沉浸模式：隐藏全部控件，只留封面；再点按恢复（PRD §4.6）。
@@ -554,6 +620,30 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
+            // 播放页不监听歌词控制器（换行是高频事件，整页重建代价太大），
+            // 所以只把这一个按钮包进 ListenableBuilder：偏移值变了就刷新
+            // 图标与 tooltip，其余部分不受影响。
+            ListenableBuilder(
+              listenable: _lyricController,
+              builder: (context, _) {
+                final offsetMs = _lyricController.offset.inMilliseconds;
+                return IconButton(
+                  icon: Icon(
+                    offsetMs == 0
+                        ? Icons.align_horizontal_left_outlined
+                        : Icons.align_horizontal_center,
+                    color: offsetMs == 0
+                        ? null
+                        : Theme.of(context).colorScheme.primary,
+                  ),
+                  iconSize: UiIconSize.standard,
+                  tooltip: offsetMs == 0
+                      ? '字幕调轴'
+                      : '字幕调轴（已偏移 $offsetMs ms）',
+                  onPressed: _showOffsetSheet,
+                );
+              },
+            ),
             IconButton(
               icon: const Icon(Icons.lyrics_outlined),
               iconSize: UiIconSize.standard,
@@ -618,6 +708,38 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
       messenger.showSnackBar(const SnackBar(
           content: Text('需要「显示在其他应用上层」权限，请在系统设置中授予后重试'),
           duration: Duration(seconds: 4)));
+    }
+  }
+
+  /// 字幕调轴（T-B01）。
+  Future<void> _showOffsetSheet() async {
+    final controller = _lyricController;
+    if (!controller.hasLyrics) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('这条音轨没有字幕可调'),
+          duration: Duration(seconds: 2)));
+      return;
+    }
+    final source = _subtitleSourcePath;
+    if (source == null) {
+      // 走到这里说明字幕解析路径与来源记录脱节了（不可能同时成立），
+      // 与其猜一个落盘名，不如说明原因。
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('当前字幕没有可写回的文件名，无法另存'),
+          duration: Duration(seconds: 3)));
+      return;
+    }
+    final saved = await SubtitleOffsetSheet.show(
+      context,
+      controller: controller,
+      sourcePath: source,
+      sourceName: _subtitleSourceName.isEmpty ? '字幕' : _subtitleSourceName,
+      overwritesLibraryEntry: _subtitleOverwritesLibrary,
+    );
+    if (saved == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('调轴结果已存入字幕库'),
+          duration: Duration(seconds: 2)));
     }
   }
 

@@ -11,12 +11,27 @@ import '../../utils/ui_tokens.dart';
 /// 歌词视图控制器：seek 事件与播放 tick 事件走同一条
 /// "定位到时刻 t"的统一入口（PRD §5.6.4 实现提示）。
 class LyricController extends ChangeNotifier {
+  /// 未调轴的原始字幕（重置与"丢了几行"的对照基准）。
+  Lyrics? _raw;
+
+  /// 实际参与定位的字幕 = 原始 + [offset]。
   Lyrics? _lyrics;
+
+  Duration _offset = Duration.zero;
   int activeIndex = -1;
 
   Lyrics? get lyrics => _lyrics;
 
+  /// 原始字幕（未平移）。另存时若要保留原样可用它。
+  Lyrics? get rawLyrics => _raw;
+
   bool get hasLyrics => _lyrics != null && _lyrics!.lines.isNotEmpty;
+
+  /// 当前时间轴偏移（T-B01 调轴）。
+  Duration get offset => _offset;
+
+  /// 偏移导致被丢掉的行数（早于 0 时刻的字幕行）。
+  int get droppedLines => _raw == null ? 0 : _raw!.droppedByShift(_offset);
 
   /// 当前活动行文本（迷你播放条歌词行同源）。
   String? get activeText {
@@ -25,9 +40,34 @@ class LyricController extends ChangeNotifier {
   }
 
   set lyrics(Lyrics? value) {
-    _lyrics = value;
+    _raw = value;
+    // 换字幕必须清掉上一次的偏移：控制器是全局共享的（播放器 + 悬浮歌词
+    // 同一实例），不清的话给 A 曲调的 +2s 会跟着带到 B 曲，表现为
+    // "换了一首歌字幕又对不上了"。
+    _offset = Duration.zero;
+    _rebuild();
     activeIndex = -1;
     notifyListeners();
+  }
+
+  /// 设置时间轴偏移：平移整条字幕时间轴。
+  ///
+  /// 不重置 activeIndex：调轴是"边听边微调"的动作，闪回未定位状态会让人
+  /// 以为字幕丢了。行被丢掉时按下标越界收敛（否则会 RangeError 崩播放页）。
+  void setOffset(Duration offset) {
+    if (offset == _offset) return;
+    _offset = offset;
+    _rebuild();
+    final count = _lyrics?.lines.length ?? 0;
+    if (activeIndex >= count) activeIndex = count - 1;
+    notifyListeners();
+  }
+
+  void resetOffset() => setOffset(Duration.zero);
+
+  void _rebuild() {
+    final raw = _raw;
+    _lyrics = raw == null ? null : raw.shiftedBy(_offset);
   }
 
   /// 定位到时刻 [t]：二分查找时间戳 ≤ t 的最后一行作为目标活动行。

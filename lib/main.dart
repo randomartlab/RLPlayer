@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
@@ -18,6 +20,7 @@ import 'src/providers/theme_provider.dart';
 import 'src/providers/ui_settings_provider.dart';
 import 'src/screens/audio_player_screen.dart';
 import 'src/screens/main_screen.dart';
+import 'src/services/app_log.dart';
 import 'src/widgets/meta_warmer.dart';
 import 'src/widgets/mini_player_visibility.dart';
 import 'src/services/audio_player_service.dart';
@@ -31,6 +34,15 @@ import 'src/widgets/storage_permission_gate.dart';
 /// KikoLocal —— KikoFlu 像素级复刻的本地播放安卓音乐播放器。
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // 把全项目散落的 debugPrint 接进应用内日志缓冲（kikoflu 同款做法）：
+  // [Auth]/[Audio]/[Session]/[Review] 等既有标记日志无需改造就能在
+  // 「应用内日志」页看到；logcat 通道保持不变。
+  final consolePrint = debugPrint;
+  debugPrint = (String? message, {int? wrapWidth}) {
+    AppLog.instance.info('App', message ?? '');
+    consolePrint(message, wrapWidth: wrapWidth);
+  };
 
   // 播放后端：ExoPlayer（Android 默认）。
   // 实测 MuMu ARM64：音频实际在播（AudioTrack 已建），但平台位置事件不回调
@@ -46,8 +58,11 @@ Future<void> main() async {
       config: const AudioServiceConfig(
         androidNotificationChannelId: 'dev.kikolocal.channel.audio',
         androidNotificationChannelName: 'RLPlayer 播放',
-        androidNotificationOngoing: true,
-        androidStopForegroundOnPause: true,
+        // 暂停时**不**撤销前台服务：撤销后 MIUI/华为等 ROM 会顺势杀进程，
+        // 表现为「暂停一会儿再点播放没反应」（借鉴 kikoflu E-B06）。
+        // 划掉任务由 AudioPlayerHandler.onTaskRemoved 正常收尾，不留僵尸服务。
+        androidNotificationOngoing: false,
+        androidStopForegroundOnPause: false,
       ),
     );
   } catch (e) {
@@ -55,7 +70,17 @@ Future<void> main() async {
     handler = AudioPlayerHandler();
   }
 
-  runApp(KikoLocalApp(handler: handler));
+  // 全局异常兜底（E-F01）：未捕获异常/异步错误一律进日志缓冲，
+  // 避免直接崩掉或红屏，并让「应用内日志页」能回看现场。
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    AppLog.instance.error('Flutter', details.exceptionAsString());
+  };
+  runZonedGuarded<void>(() => runApp(KikoLocalApp(handler: handler)),
+      (error, stack) {
+    AppLog.instance.error(
+        'Zone', '$error\n${stack.toString().split('\n').take(6).join('\n')}');
+  });
 }
 
 /// 全局路由深度观察者（被 MaterialApp 引用）。

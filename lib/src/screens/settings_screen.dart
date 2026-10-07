@@ -14,6 +14,7 @@ import '../utils/app_constants.dart';
 import '../utils/ui_tokens.dart';
 import 'folder_picker_screen.dart';
 import 'help_screen.dart';
+import 'log_screen.dart';
 import 'mirror_management_screen.dart';
 import 'package:kiko_local/src/services/net_meta_service.dart';
 
@@ -65,6 +66,19 @@ class SettingsScreen extends StatelessWidget {
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (context) => const MirrorManagementScreen(),
+                  ),
+                ),
+              ),
+              ListTile(
+                leading:
+                    _LeadingIcon(icon: Icons.bug_report_outlined, context: context),
+                title: const Text('应用内日志'),
+                subtitle:
+                    const Text('排障现场：接口状态码、音源加载、登录态变化'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (context) => const LogScreen(),
                   ),
                 ),
               ),

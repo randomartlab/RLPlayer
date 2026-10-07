@@ -411,6 +411,15 @@ class LibraryProvider extends ChangeNotifier {
     return db.queryNodes(work.id);
   }
 
+  /// 全库已关联歌词/字幕的音轨节点（字幕库 sidecar 源，T-H10）。
+  ///
+  /// 字幕库要全库视图，逐作品 nodesOf 会把 N 次查询串成一次进页面的等待。
+  Future<List<FileNode>> nodesWithLyricOrSubtitle() async {
+    final db = _db;
+    if (db == null) return const [];
+    return db.queryNodesWithLyricOrSubtitle();
+  }
+
   Future<LibraryStats?> stats() async => _db?.stats();
 
   /// 同社团的其他本地作品（详情页推荐位，PRD §5.5 ⑪）。

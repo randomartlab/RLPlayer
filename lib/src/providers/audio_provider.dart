@@ -85,6 +85,28 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   AudioTrack? get currentTrack => _currentTrack;
 
+  /// 手动指定的字幕/歌词覆盖（T-B07：从字幕库或文件树"加载为字幕"）。
+  ///
+  /// 只在本会话内有效，不落盘：音轨本身的关联（lyricPath/subtitlePath）
+  /// 来自扫描结果，写回去等于把用户的一次临时选择固化进库索引，
+  /// 下次重扫还要处理冲突。键是音轨 id，换曲自动失效。
+  final Map<String, String> _manualSubtitles = {};
+
+  /// 当前音轨的手动字幕路径（无则 null）。
+  String? manualSubtitleFor(String? trackId) =>
+      trackId == null ? null : _manualSubtitles[trackId];
+
+  /// 为某音轨指定手动字幕；[path] 为 null 或空 = 取消指定。
+  void setManualSubtitle(String? trackId, String? path) {
+    if (trackId == null) return;
+    if (path == null || path.isEmpty) {
+      _manualSubtitles.remove(trackId);
+    } else {
+      _manualSubtitles[trackId] = path;
+    }
+    notifyListeners();
+  }
+
   /// 当前音轨时长（同步读，历史记录用）。
   Duration? get duration => handler.player.duration;
 

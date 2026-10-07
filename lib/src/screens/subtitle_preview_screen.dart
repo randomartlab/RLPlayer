@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import '../services/subtitle_formats.dart';
 import '../services/scan_rules.dart' show decodeTextWithFallback;
 import '../utils/ui_tokens.dart';
+import 'subtitle_load_actions.dart';
 
 /// 预览数据源：本地文件路径或已下载的文本内容。
 class SubtitlePreviewSource {
@@ -122,7 +123,23 @@ class _SubtitlePreviewScreenState extends State<SubtitlePreviewScreen> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.source.title ?? '字幕预览')),
+      appBar: AppBar(
+        title: Text(widget.source.title ?? '字幕预览'),
+        // 「加载为字幕」只对本地文件有效：播放器按路径读，
+        // 在线预览那种"只有文本内容"的源没有路径可给。
+        actions: [
+          if (widget.source.filePath != null)
+            IconButton(
+              icon: const Icon(Icons.play_circle_outline),
+              tooltip: '加载为字幕',
+              onPressed: () => loadSubtitleFromFile(
+                context,
+                path: widget.source.filePath!,
+                displayName: widget.source.title ?? '这条字幕',
+              ),
+            ),
+        ],
+      ),
       body: _error != null
           ? Center(
               child: Padding(

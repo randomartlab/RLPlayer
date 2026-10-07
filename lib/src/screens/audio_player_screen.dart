@@ -13,8 +13,10 @@ import '../models/audio_track.dart';
 import '../models/lyric.dart';
 import '../providers/audio_provider.dart';
 import '../services/scan_rules.dart';
+import '../services/subtitle_formats.dart';
 import '../services/subtitle_parser.dart';
 import '../providers/preferences_provider.dart';
+import '../utils/cover_loading.dart';
 import '../utils/ui_tokens.dart';
 import '../widgets/player/lyric_view.dart';
 import '../widgets/player/playlist_dialog.dart';
@@ -62,9 +64,11 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
   Duration? _duration;
   String? _lyricsTrackId;
 
-  /// 字幕/歌词统一解析：lrc 优先，失败走 vtt/srt。
-  Lyrics? _parseAnySubtitle(String content) {
-    return Lyrics.parse(content) ?? parseVttOrSrt(content);
+  /// 字幕/歌词统一解析：按扩展名与内容嗅探（lrc/vtt/srt/ass/sbv/ttml）。
+  Lyrics? _parseAnySubtitle(String content, {String? path}) {
+    return parseSubtitle(content, filePath: path) ??
+        parseVttOrSrt(content) ??
+        Lyrics.parse(content);
   }
 
   @override
@@ -152,7 +156,7 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
           : await File(lyricPath).readAsBytes();
       final content = decodeTextWithFallback(bytes);
       _lyricController.lyrics =
-          content == null ? null : Lyrics.parse(content);
+          content == null ? null : _parseAnySubtitle(content, path: lyricPath);
     } catch (_) {
       _lyricController.lyrics = null;
     }
@@ -369,6 +373,7 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
                     child: CachedNetworkImage(
                       imageUrl: track!.artworkUrl!,
                       fit: BoxFit.cover,
+                      memCacheWidth: coverCacheWidthFor(context, 420),
                       placeholder: (context, url) => const SizedBox.shrink(),
                       errorWidget: (context, url, error) => Center(
                         child: Text(

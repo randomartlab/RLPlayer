@@ -10,6 +10,7 @@ import '../utils/playback_helpers.dart';
 import '../utils/responsive_grid_helper.dart';
 import '../utils/ui_tokens.dart';
 import '../widgets/enhanced_work_card.dart';
+import '../widgets/scroll_top_scrim.dart';
 import 'online_works_screen.dart';
 import 'work_detail_screen.dart';
 import 'folder_picker_screen.dart';
@@ -82,13 +83,17 @@ class _WorksScreenState extends State<WorksScreen> {
           ),
         ),
       ),
-      body: _likesOnly
-          ? (_sourceIndex == 1
-              ? const OnlineWorksScreen(likedOnly: true)
-              : _buildLikedLocalBody(context, library))
-          : (_sourceIndex == 1
-              ? _buildOnlineBody()
-              : _buildLocalBody(works)),
+      // 顶栏滚动联动（T-D04）：包在 body 外层，一处覆盖本地/在线/收藏三种
+      // 内容态 —— 在线列表自带 ScrollController，不要求它把 controller 传上来。
+      body: ScrollTopScrim(
+        child: _likesOnly
+            ? (_sourceIndex == 1
+                ? const OnlineWorksScreen(likedOnly: true)
+                : _buildLikedLocalBody(context, library))
+            : (_sourceIndex == 1
+                ? _buildOnlineBody()
+                : _buildLocalBody(works)),
+      ),
       floatingActionButton: !_likesOnly &&
               _sourceIndex == 0 &&
               works.isNotEmpty

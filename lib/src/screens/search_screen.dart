@@ -21,6 +21,7 @@ import '../providers/library_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../utils/ui_tokens.dart';
 import '../widgets/enhanced_work_card.dart';
+import '../widgets/scroll_top_scrim.dart';
 import 'online_search_section.dart';
 import 'work_detail_screen.dart';
 
@@ -842,7 +843,12 @@ class _SearchScreenState extends State<SearchScreen> {
               ],
             ),
           ),
-          Expanded(child: _buildBody(context, scheme)),
+          // 顶栏联动（T-D04）只包结果区：本页 body 顶部还有搜索框与条件
+          // chips 是固定的，遮罩包整列会盖在它们上面（hairline 出现在
+          // 不滚动的位置，看着像渲染 bug）。
+          Expanded(
+            child: ScrollTopScrim(child: _buildBody(context, scheme)),
+          ),
         ],
       ),
     );

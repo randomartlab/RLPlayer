@@ -13,6 +13,7 @@ import 'package:provider/provider.dart';
 
 import '../models/online_models.dart';
 import '../providers/mirror_provider.dart';
+import '../utils/cover_loading.dart';
 import '../utils/ui_tokens.dart';
 import 'online_work_detail_screen.dart';
 
@@ -325,6 +326,7 @@ class _FavoriteCard extends StatelessWidget {
               child: CachedNetworkImage(
                 imageUrl: mirror.api.coverUrl(work.id),
                 fit: BoxFit.cover,
+                memCacheWidth: coverCacheWidthForColumns(context, columns: 2),
                 placeholder: (_, _) =>
                     Container(color: scheme.surfaceContainerHighest),
                 errorWidget: (_, _, _) => Container(

@@ -9,6 +9,7 @@ import '../models/online_models.dart';
 import '../models/work.dart';
 import '../providers/library_provider.dart';
 import '../providers/mirror_provider.dart';
+import '../utils/cover_loading.dart';
 import '../utils/ui_tokens.dart';
 import 'online_work_detail_screen.dart';
 import 'work_detail_screen.dart';
@@ -227,6 +228,7 @@ class _OnlineTagCard extends StatelessWidget {
                 imageUrl: mirror.api.coverUrl(work.id),
                 fit: BoxFit.cover,
                 width: double.infinity,
+                memCacheWidth: coverCacheWidthForColumns(context, columns: 2),
                 placeholder: (context, url) =>
                     Container(color: scheme.surfaceContainerHighest),
                 errorWidget: (context, url, error) => Container(

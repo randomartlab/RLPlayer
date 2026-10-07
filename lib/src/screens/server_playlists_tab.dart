@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 
 import '../models/online_models.dart';
 import '../providers/mirror_provider.dart';
+import '../utils/cover_loading.dart';
 import '../utils/ui_tokens.dart';
 import 'online_work_detail_screen.dart';
 import 'playlists_screen.dart';
@@ -248,6 +249,7 @@ class _ServerPlaylistsTabState extends State<ServerPlaylistsTab> {
                             imageUrl:
                                 context.read<MirrorProvider>().api.coverUrl(idNum.toInt()),
                             fit: BoxFit.cover,
+                            memCacheWidth: coverCacheWidthFor(context, 42),
                             errorWidget: (_, _, _) => Container(
                                 color: scheme.surfaceContainerHighest,
                                 child: Icon(Icons.album,

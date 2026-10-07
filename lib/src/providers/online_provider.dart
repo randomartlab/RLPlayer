@@ -3,6 +3,15 @@ import 'package:flutter/foundation.dart';
 import '../models/online_models.dart';
 import '../providers/library_provider.dart';
 import '../providers/mirror_provider.dart';
+import '../utils/paged_request_gate.dart';
+
+/// 详情缓存条目（带取得时间，用于 TTL）。
+class _CachedDetail {
+  _CachedDetail(this.work, this.fetchedAt);
+
+  final OnlineWork work;
+  final DateTime fetchedAt;
+}
 
 /// 在线模块状态（M12）：作品列表、分页、排序、已下载标识。
 class OnlineProvider extends ChangeNotifier {
@@ -10,6 +19,9 @@ class OnlineProvider extends ChangeNotifier {
 
   final MirrorProvider mirror;
   final LibraryProvider library;
+
+  /// 竞态闸门：换分类/换排序/刷新时在途旧结果一律作废。
+  final PagedRequestGate _gate = PagedRequestGate();
 
   List<OnlineWork> _works = [];
   int _currentPage = 0;
@@ -30,8 +42,12 @@ class OnlineProvider extends ChangeNotifier {
     await refresh();
   }
 
-  /// 详情缓存（避免重复拉取）。
-  final Map<int, OnlineWork> _detailCache = {};
+  /// 详情缓存（TTL 24h + 标记变更后主动失效）。
+  ///
+  /// 旧实现是进程内永久缓存：收藏/评分改完仍显示旧值，且重启即失效、
+  /// 每次进详情页都重拉网络。
+  static const Duration _detailTtl = Duration(hours: 24);
+  final Map<int, _CachedDetail> _detailCache = {};
 
   /// 书签收藏状态（服务端同步；游客模式仅本地内存态）。
   final Set<int> _favoriteIds = {};
@@ -115,16 +131,20 @@ class OnlineProvider extends ChangeNotifier {
   }
 
   Future<void> refresh() async {
+    // 作废所有在途请求：否则旧分类的第 N 页结果会落进新分类的列表。
+    _gate.invalidate();
     _works = [];
     _currentPage = 0;
     _totalPages = 1;
+    _loading = false;
     notifyListeners();
     await loadMore();
   }
 
   /// 加载下一页（滚动加载）。
   Future<void> loadMore() async {
-    if (_loading || !hasMore) return;
+    if (!hasMore) return;
+    final token = _gate.begin();
     _loading = true;
     _error = null;
     notifyListeners();
@@ -140,29 +160,50 @@ class OnlineProvider extends ChangeNotifier {
         },
         subtitle: _category == 3 ? 1 : null,
       );
+      // 陈旧响应闸门：条件已变（或已刷新）→ 丢弃，不写进列表。
+      if (!_gate.isCurrent(token)) {
+        debugPrint('[Online] 丢弃陈旧结果 第${page.currentPage}页'
+            '（条件已切换，token $token 失效）');
+        return;
+      }
       mirror.reportRequestSuccess();
-      _works = [..._works, ...page.works];
+      // 去重合并：服务端页间排序漂移会让同一作品出现在两页。
+      _works = mergePagedItems(_works, page.works, idOf: (w) => w.id);
       _currentPage = page.currentPage;
       _totalPages = page.totalPages;
       debugPrint('[Online] 加载第 $_currentPage 页，共 ${_works.length} 作品');
     } catch (e) {
+      if (!_gate.isCurrent(token)) return;
       mirror.reportRequestFailure();
       _error = '加载失败：$e';
       debugPrint('[Online] 加载失败: $e');
     } finally {
-      _loading = false;
-      notifyListeners();
+      if (_gate.isCurrent(token)) {
+        _loading = false;
+        notifyListeners();
+      }
     }
   }
 
-  /// 作品详情（含文件树，缓存）。
-  Future<OnlineWork> getWorkDetail(int workId) async {
+  /// 作品详情（含文件树；TTL 缓存，[force] 跳过缓存）。
+  Future<OnlineWork> getWorkDetail(int workId, {bool force = false}) async {
     final cached = _detailCache[workId];
-    if (cached != null) return cached;
+    if (!force &&
+        cached != null &&
+        DateTime.now().difference(cached.fetchedAt) < _detailTtl) {
+      return cached.work;
+    }
     final work = await mirror.api.getWork(workId);
     mirror.reportRequestSuccess();
-    _detailCache[workId] = work;
+    // 拉取期间用户又刷新了列表 → 结果仍写入详情缓存（与列表无冲突）。
+    _detailCache[workId] = _CachedDetail(work, DateTime.now());
     return work;
+  }
+
+  /// 主动失效详情缓存：标记/评分/收藏变更后必须调，
+  /// 否则最长 24 小时显示旧状态（kikoflu invalidateWorkDetailCache 同款）。
+  void invalidateDetailCache(int workId) {
+    _detailCache.remove(workId);
   }
 
   /// 展开文件树中的全部音轨（扁平列表，用于播放队列）。

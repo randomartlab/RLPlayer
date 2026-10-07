@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../models/work.dart';
 import '../providers/mirror_provider.dart';
 import 'package:provider/provider.dart';
+import '../utils/cover_loading.dart';
 import '../utils/ui_tokens.dart';
 
 /// 作品卡片三变体（KikoFlu `enhanced_work_card.dart` 移植 + 本地化改造，
@@ -82,36 +83,53 @@ class WorkCover extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final coverPath = work.coverPath;
 
-    if (coverPath != null && work.coverSource != CoverSource.placeholder) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(borderRadius),
-        child: Image.file(
-          File(coverPath),
-          fit: fit,
-          cacheWidth: 640,
-          // 解码失败回退链（实机反馈 2026-09-02：本地封面图无法解码时
-          // 应显示网络封面而不是 RJ 号占位）。
-          errorBuilder: (context, error, stackTrace) =>
-              _networkFallback(context, scheme),
-        ),
-      );
-    }
-    return _networkFallback(context, scheme);
+    // 解码宽度按"这一格实际多宽"算，而不是写死 640：
+    // 封面墙一列只有 ~180dp，用 640 解码等于多解 3~4 倍的像素。
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final logicalWidth =
+            constraints.maxWidth.isFinite ? constraints.maxWidth : 200.0;
+        final decodeWidth = coverCacheWidthFor(context, logicalWidth);
+
+        if (coverPath != null &&
+            work.coverSource != CoverSource.placeholder) {
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(borderRadius),
+            child: RepaintBoundary(
+              child: Image.file(
+                File(coverPath),
+                fit: fit,
+                cacheWidth: decodeWidth,
+                // 解码失败回退链（实机反馈 2026-09-02：本地封面图无法解码时
+                // 应显示网络封面而不是 RJ 号占位）。
+                errorBuilder: (context, error, stackTrace) =>
+                    _networkFallback(context, scheme, decodeWidth),
+              ),
+            ),
+          );
+        }
+        return _networkFallback(context, scheme, decodeWidth);
+      },
+    );
   }
 
   /// 网络封面兜底（RJ 号 → asmr.one 封面 URL 直取；2026-09-02 实机反馈：
   /// 无图作品未显示网络封面——不依赖 NetMeta 缓存，URL 可直接组装）。
-  Widget _networkFallback(BuildContext context, ColorScheme scheme) {
+  Widget _networkFallback(
+      BuildContext context, ColorScheme scheme, int decodeWidth) {
     final rj = work.rjCode;
     final numeric = rj != null ? int.tryParse(rj.replaceAll(RegExp(r'[^0-9]'), '')) : null;
     if (numeric == null) return _placeholder(scheme);
     final mirror = context.read<MirrorProvider>();
     return ClipRRect(
       borderRadius: BorderRadius.circular(borderRadius),
-      child: Image.network(
-        mirror.api.coverUrl(numeric),
-        fit: fit,
-        errorBuilder: (_, _, _) => _placeholder(scheme),
+      child: RepaintBoundary(
+        child: Image.network(
+          mirror.api.coverUrl(numeric),
+          fit: fit,
+          cacheWidth: decodeWidth,
+          errorBuilder: (_, _, _) => _placeholder(scheme),
+        ),
       ),
     );
   }

@@ -11,6 +11,7 @@ import 'package:provider/provider.dart';
 
 import '../providers/library_provider.dart';
 import '../providers/mirror_provider.dart';
+import '../providers/online_provider.dart';
 import '../utils/ui_tokens.dart';
 import 'account_playlist_sheet.dart';
 
@@ -109,6 +110,12 @@ class _WorkStatusBarState extends State<WorkStatusBar> {
             );
       if (!mounted) return;
       if (ok) {
+        // 同步成功后作废详情缓存：否则最长 24 小时里该作品仍显示旧标记/评分。
+        try {
+          context.read<OnlineProvider>().invalidateDetailCache(id);
+        } catch (_) {
+          // 本地详情页可能没有在线 Provider（纯本地场景），忽略。
+        }
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text(remove ? '已清除（已同步）' : '已同步到账号'),
             duration: const Duration(seconds: 2)));

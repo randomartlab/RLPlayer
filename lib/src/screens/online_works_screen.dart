@@ -9,6 +9,8 @@ import '../models/online_models.dart';
 import '../providers/library_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/online_provider.dart';
+import '../utils/cover_loading.dart';
+import '../utils/paged_request_gate.dart';
 import '../utils/ui_tokens.dart';
 import 'online_work_detail_screen.dart';
 
@@ -39,6 +41,13 @@ class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
   final ScrollController _scrollController = ScrollController();
   _OnlineViewMode _viewMode = _OnlineViewMode.large;
 
+  /// 滚动监听节流（32ms 一片）：120Hz 设备每帧回调一次，
+  /// 旧实现每次都跑一遍"是否到底"判断。
+  final ScrollThrottler _throttler = ScrollThrottler();
+
+  /// 社团模式的在途请求闸门：快速切排序时旧页结果不得写进列表。
+  final PagedRequestGate _circleGate = PagedRequestGate();
+
   // ---- 社团模式（点社团名进入；独立于全局 OnlineProvider）----
   final List<OnlineWork> _circleWorks = [];
   int _circlePage = 0;
@@ -62,7 +71,8 @@ class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
   @override
   void initState() {
     super.initState();
-    _scrollController.addListener(_onScroll);
+    _throttler.bind(_onScroll);
+    _scrollController.addListener(_scrollListener);
     if (_isCircleMode) {
       unawaited(_loadCircleMore());
     } else {
@@ -73,36 +83,64 @@ class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
     }
   }
 
+  void _scrollListener() => _throttler.call();
+
+  /// 预取本页之后的封面（滚动到新条目时不再现取现解码）。
+  void _prefetchCovers(List<OnlineWork> works) {
+    if (!mounted || works.isEmpty) return;
+    final mirror = context.read<MirrorProvider>();
+    final columns = _viewMode == _OnlineViewMode.small ? 3 : 2;
+    CoverPrefetcher.instance.enqueue(
+      context,
+      works.map((w) => mirror.api.coverUrl(w.id)),
+      coverCacheWidthForColumns(context, columns: columns),
+    );
+  }
+
   Future<void> _loadCircleMore() async {
     if (_circleLoading || !_circleHasMore || !_isCircleMode) return;
+    final token = _circleGate.begin();
     setState(() => _circleLoading = true);
     try {
       final mirror = context.read<MirrorProvider>();
       final works = await mirror.api.getCircleWorksPage(
           widget.circleId!, _circlePage + 1,
           order: _circleOrder);
-      _circleWorks.addAll(works);
+      if (!mounted || !_circleGate.isCurrent(token)) {
+        debugPrint('[Online] 社团页已过期，丢弃第 ${_circlePage + 1} 页');
+        return;
+      }
+      _circleWorks.addAll(mergePagedItems(
+          _circleWorks, works, idOf: (w) => w.id));
       _circleHasMore = works.length >= 20;
       _circlePage++;
       _circleError = null;
+      _prefetchCovers(works);
     } catch (e) {
+      if (!mounted || !_circleGate.isCurrent(token)) return;
       _circleError = '$e';
     } finally {
-      if (mounted) setState(() => _circleLoading = false);
+      if (mounted && _circleGate.isCurrent(token)) {
+        setState(() => _circleLoading = false);
+      }
     }
   }
 
   Future<void> _refreshCircle() async {
+    _circleGate.invalidate(); // 作废在途旧页
     _circlePage = 0;
     _circleHasMore = true;
+    _circleLoading = false;
+    _circleWorks.clear();
     await _loadCircleMore();
   }
 
   @override
   void dispose() {
     _scrollController
-      ..removeListener(_onScroll)
+      ..removeListener(_scrollListener)
       ..dispose();
+    _throttler.dispose();
     super.dispose();
   }
 
@@ -308,6 +346,8 @@ class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
           crossAxisCount: 2,
           mainAxisSpacing: UiSpacing.small,
           crossAxisSpacing: UiSpacing.small,
+          cacheExtent: kListCacheExtent,
+          physics: kAlwaysScrollablePhysics,
           itemCount: _circleWorks.length + (_circleHasMore ? 1 : 0),
           itemBuilder: (context, index) {
             if (index >= _circleWorks.length) {
@@ -316,6 +356,13 @@ class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
                 hasMore: _circleHasMore,
                 onLoad: () => _loadCircleMore(),
               );
+            }
+            // 每 6 格预取其后若干张封面（队列去重，重复入队是空操作）。
+            if (index % 6 == 0) {
+              _prefetchCovers(_circleWorks
+                  .skip(index)
+                  .take(7)
+                  .toList(growable: false));
             }
             return _OnlineWorkCard(
                 work: _circleWorks[index], mode: CardMode.medium);
@@ -431,6 +478,8 @@ class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
         crossAxisCount: small ? 3 : 2,
         mainAxisSpacing: UiSpacing.small,
         crossAxisSpacing: UiSpacing.small,
+        cacheExtent: kListCacheExtent,
+        physics: kAlwaysScrollablePhysics,
         itemCount: works.length + (!likedOnly && online.hasMore ? 1 : 0),
         itemBuilder: (context, index) {
           if (index >= works.length) {
@@ -439,6 +488,12 @@ class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
               hasMore: online.hasMore,
               onLoad: () => context.read<OnlineProvider>().loadMore(),
             );
+          }
+          if (index % 6 == 0) {
+            _prefetchCovers(works
+                .skip(index)
+                .take(7)
+                .toList(growable: false));
           }
           return _OnlineWorkCard(
               work: works[index],

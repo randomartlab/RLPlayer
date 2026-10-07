@@ -15,6 +15,7 @@ import '../providers/mirror_provider.dart';
 import '../providers/online_provider.dart';
 import '../services/subtitle_matcher.dart';
 import '../utils/cover_loading.dart';
+import '../utils/downloaded_index.dart';
 import '../utils/ui_tokens.dart';
 import '../widgets/comment_section.dart';
 import '../widgets/copyable_text.dart';
@@ -44,6 +45,12 @@ class OnlineWorkDetailScreen extends StatefulWidget {
 class _OnlineWorkDetailScreenState extends State<OnlineWorkDetailScreen> {
   OnlineWork? _detail;
   List<OnlineFileNode>? _tracks;
+
+  /// 本作品已下载到本地的文件名（小写 basename），文件树标"已下载"用（T-F08）。
+  ///
+  /// 判定依据是实的：download_service 落盘路径是 `workRoot/relativePath`
+  /// 且 `relativePath == node.title`，所以在线标题与本地文件名可直接对齐。
+  Set<String> _localFileNames = const {};
 
   /// 字幕/歌词文件数（用户反馈：是否带字幕应明确标注）。
   int _subtitleCount = 0;
@@ -202,6 +209,7 @@ class _OnlineWorkDetailScreenState extends State<OnlineWorkDetailScreen> {
 
     final tracksOrError = results[1];
     if (!mounted) return;
+    await _loadLocalFileNames();
     if (tracksOrError is List<OnlineFileNode>) {
       setState(() {
         _tracks = tracksOrError;
@@ -319,6 +327,19 @@ class _OnlineWorkDetailScreenState extends State<OnlineWorkDetailScreen> {
   OnlineFileNode? _matchSubtitle(
           OnlineFileNode audio, List<OnlineFileNode> subtitles) =>
       matchSubtitleFor(audio.title, subtitles, nameOf: (node) => node.title);
+
+  /// 取本作品已下载到本地的文件名索引（T-F08 的"已下载"标记用）。
+  Future<void> _loadLocalFileNames() async {
+    // rjCode 非空（OnlineWork.rjCode 是 String），取详情版的即可。
+    final rj = _detail?.rjCode ?? widget.work.rjCode;
+    if (rj.isEmpty) {
+      if (mounted) setState(() => _localFileNames = const {});
+      return;
+    }
+    final nodes = await _localNodesForRj(rj);
+    final index = localNameIndex(nodes.map((n) => n.relativePath));
+    if (mounted) setState(() => _localFileNames = index);
+  }
 
   /// 本地库同 RJ 作品的文件节点（无则空列表）。
   Future<List<FileNode>> _localNodesForRj(String rjCode) async {
@@ -625,6 +646,7 @@ class _OnlineWorkDetailScreenState extends State<OnlineWorkDetailScreen> {
                             _OnlineFileTree.flatten(_tracks!),
                         onTrackTap: (index) => unawaited(_playFrom(index)),
                         displayName: _fileTreeDisplayName,
+                        downloadedIndex: _localFileNames,
                       ),
                   ],
                 ),
@@ -721,9 +743,13 @@ class _OnlineFileTree extends StatefulWidget {
     this.depth = 0,
     required this.flatAudioNodes,
     this.displayName,
+    this.downloadedIndex = const {},
   });
 
   final List<OnlineFileNode> nodes;
+
+  /// 本作品已下载到本地的文件名索引（T-F08：已下载项半透明 + 绿勾）。
+  final Set<String> downloadedIndex;
   final void Function(int trackIndex) onTrackTap;
 
   /// 嵌套深度（缩进用）。
@@ -879,6 +905,7 @@ class _OnlineFileTreeState extends State<_OnlineFileTree> {
                 depth: widget.depth + 1,
                 flatAudioNodes: widget.flatAudioNodes,
                 displayName: widget.displayName,
+                downloadedIndex: widget.downloadedIndex,
               ),
           ] else
             // 全部文件类型都显示；非音频保留完整文件名 + 类型徽章（用户反馈：
@@ -892,6 +919,7 @@ class _OnlineFileTreeState extends State<_OnlineFileTree> {
               displayName: widget.displayName,
               isPreviewable: _isPreviewable(node.title),
               isVideo: _isVideo(node.title),
+              downloaded: isDownloadedLocally(widget.downloadedIndex, node.title),
               onPreview: () => _previewSubtitle(context, node),
               onVideoPreview: _isVideo(node.title)
                   ? () => _previewVideo(context, node)
@@ -960,6 +988,7 @@ class _SubtitleBadgeTile extends StatelessWidget {
     required this.displayName,
     required this.isPreviewable,
     required this.isVideo,
+    this.downloaded = false,
     required this.onPreview,
     required this.onVideoPreview,
     required this.onPlay,
@@ -972,6 +1001,9 @@ class _SubtitleBadgeTile extends StatelessWidget {
   final String Function(String)? displayName;
   final bool isPreviewable;
   final bool isVideo;
+
+  /// 该文件已下载到本地（T-F08：半透明 + 绿勾）。
+  final bool downloaded;
   final VoidCallback onPreview;
   final VoidCallback? onVideoPreview;
   final VoidCallback? onPlay;
@@ -980,18 +1012,36 @@ class _SubtitleBadgeTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (onPlay != null) {
-      // 音频行：原样（含类型图标）。
-      return ListTile(
-        dense: true,
-        contentPadding: EdgeInsets.only(left: 16 + indent, right: 16),
-        leading: Icon(Icons.music_note, color: scheme.primary, size: 22),
-        title: Text(
-          displayName?.call(stripExt(node.title)) ?? stripExt(node.title),
-          maxLines: null,
-          style: const TextStyle(fontSize: 20),
+      // 音频行：已下载项半透明 + 绿勾（T-F08，对齐 KikoFlu 的 opacity 0.5）。
+      // 播放键保留：标记是附加信息，不该为了显示勾把"点这里能播"的入口换掉。
+      // 非音频行（字幕/视频）暂不加勾：那些行本身已带彩色徽章底色，
+      // 再挂一个勾会和徽章抢位置；且字幕文件通常随作品整体下载，
+      // 单独判定的信息量小。
+      return Opacity(
+        opacity: downloaded ? 0.55 : 1,
+        child: ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.only(left: 16 + indent, right: 16),
+          leading: Icon(Icons.music_note, color: scheme.primary, size: 22),
+          title: Text(
+            displayName?.call(stripExt(node.title)) ?? stripExt(node.title),
+            maxLines: null,
+            style: const TextStyle(fontSize: 20),
+          ),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (downloaded)
+                Padding(
+                  padding: const EdgeInsets.only(right: UiSpacing.small),
+                  child: Icon(Icons.task_alt,
+                      size: 18, color: scheme.primary),
+                ),
+              const Icon(Icons.play_circle_outline),
+            ],
+          ),
+          onTap: onPlay,
         ),
-        trailing: const Icon(Icons.play_circle_outline),
-        onTap: onPlay,
       );
     }
     // 字幕/歌词/视频 等非音频行。

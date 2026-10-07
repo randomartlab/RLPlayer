@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import '../widgets/mini_player_visibility.dart';
+import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
 import '../providers/library_provider.dart';
@@ -13,12 +14,44 @@ import '../utils/ui_tokens.dart';
 /// 对任意 App uid 可读写）。Mac 侧对应「MuMu 共享文件夹」。
 const String mumuSharedPath = '/mnt/shared/MuMu12Shared';
 
-/// 扫描根目录选择器（M2：文件路径直访版；SAF 持久化 URI 随后续版本升级）。
+/// 目录/文件选择器（M2：文件路径直访版；SAF 持久化 URI 随后续版本升级）。
 ///
 /// 模拟器兼容：部分模拟器（MuMu Mac）的标准共享存储 /storage/emulated/0
 /// 受 FUSE 限制对 App 不可见；此类环境自动回退到共享文件夹挂载点。
+///
+/// 两种用法（同一套权限实测与挂载回退，不再写第二份）：
+/// - 默认：选一个目录设为扫描根目录（原行为，三处既有调用点不变）。
+/// - 传 [onDirectoryPicked] / [onFilePicked]：只回传所选路径，由调用方决定
+///   做什么（字幕库的「改保存目录」「导入字幕/压缩包」走这条）。
+///   给了 [fileExtensions] 才列出目录里的文件供单选——字幕库导入需要它，
+///   扫描根目录选择器不需要。
 class FolderPickerScreen extends StatefulWidget {
-  const FolderPickerScreen({super.key});
+  const FolderPickerScreen({
+    super.key,
+    this.title = '选择扫描根目录',
+    this.confirmLabel = '将此目录设为扫描根目录',
+    this.initialPath,
+    this.onDirectoryPicked,
+    this.fileExtensions,
+    this.onFilePicked,
+    this.fileHint,
+  });
+
+  final String title;
+  final String confirmLabel;
+  final String? initialPath;
+
+  /// 非空 → 选定目录后只回调，不写扫描根目录、不触发重扫。
+  final void Function(String path)? onDirectoryPicked;
+
+  /// 非空 → 列出当前目录里匹配这些扩展名的文件（小写含点，如 '.zip'）。
+  final Set<String>? fileExtensions;
+
+  /// 点文件时的回调（给了 [fileExtensions] 必须给这个，否则列出来点不动）。
+  final void Function(String path)? onFilePicked;
+
+  /// 文件列表上方的一行说明（例如「只列出可导入的字幕文件」）。
+  final String? fileHint;
 
   @override
   State<FolderPickerScreen> createState() => _FolderPickerScreenState();
@@ -27,8 +60,15 @@ class FolderPickerScreen extends StatefulWidget {
 class _FolderPickerScreenState extends State<FolderPickerScreen> {
   String _currentPath = defaultStorageRoot;
   List<Directory> _subdirs = [];
+
+  /// 当前目录里可挑的文件（只在调用方给了 fileExtensions 时填充）。
+  List<File> _files = [];
   String? _error;
   bool _loading = true;
+
+  /// 文件挑选模式：调用方给了扩展名与文件回调（此时底部按钮无意义）。
+  bool get _fileMode =>
+      widget.fileExtensions != null && widget.onFilePicked != null;
 
   @override
   void initState() {
@@ -45,8 +85,14 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
     super.dispose();
   }
 
-  /// 初始路径探测：优先 MuMu 共享文件夹（模拟器环境），否则标准存储根。
+  /// 初始路径探测：调用方指定优先 → MuMu 共享文件夹（模拟器环境）→ 标准存储根。
   void _detectInitialPath() {
+    final given = widget.initialPath;
+    if (given != null && given.isNotEmpty) {
+      _currentPath = given;
+      _open();
+      return;
+    }
     try {
       final shared = Directory(mumuSharedPath);
       if (shared.existsSync() && shared.listSync(followLinks: false).isNotEmpty) {
@@ -74,16 +120,29 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
     }
     try {
       final entries = <Directory>[];
+      final picked = <File>[];
+      // 只有调用方既给了扩展名又给了文件回调才列文件：否则列出来点不动。
+      final wantFiles =
+          widget.fileExtensions != null && widget.onFilePicked != null;
       await for (final entity
           in Directory(_currentPath).list(followLinks: false)) {
-        if (entity is! Directory) continue;
-        if (entity.path.split('/').last.startsWith('.')) continue;
-        entries.add(entity);
+        final base = entity.path.split('/').last;
+        if (base.startsWith('.')) continue;
+        if (entity is Directory) {
+          entries.add(entity);
+        } else if (entity is File && wantFiles) {
+          final dot = base.lastIndexOf('.');
+          final ext = dot < 0 ? '' : base.substring(dot).toLowerCase();
+          if (widget.fileExtensions!.contains(ext)) picked.add(entity);
+        }
       }
       entries.sort((a, b) => a.path.compareTo(b.path));
-      debugPrint('[KikoPick] 打开 $_currentPath → ${entries.length} 个子目录');
+      picked.sort((a, b) => a.path.compareTo(b.path));
+      debugPrint('[KikoPick] 打开 $_currentPath → ${entries.length} 个子目录'
+          '${wantFiles ? ' / ${picked.length} 个可选文件' : ''}');
       setState(() {
         _subdirs = entries;
+        _files = picked;
         _loading = false;
       });
     } catch (e) {
@@ -113,6 +172,13 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
   }
 
   Future<void> _selectCurrent() async {
+    // 回调模式：只把路径交回调用方，不写扫描根目录、不触发重扫。
+    final onPicked = widget.onDirectoryPicked;
+    if (onPicked != null) {
+      onPicked(_currentPath);
+      if (mounted) Navigator.of(context).pop();
+      return;
+    }
     final library = context.read<LibraryProvider>();
     final added = await library.addRoot(_currentPath);
     if (!mounted) return;
@@ -149,7 +215,7 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('选择扫描根目录'),
+        title: Text(widget.title),
         actions: [
           IconButton(
             icon: const Icon(Icons.arrow_upward),
@@ -207,16 +273,21 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
           Expanded(child: _buildBody(context)),
         ],
       ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(UiSpacing.medium),
-          child: FilledButton.icon(
-            onPressed: _selectCurrent,
-            icon: const Icon(Icons.add),
-            label: const Text('将此目录设为扫描根目录'),
-          ),
-        ),
-      ),
+      // 文件挑选模式不显示底部按钮：那一刻没有"选中的目录"可言（用户是在
+      // 挑文件），而按钮若仍可点就会走默认分支把当前目录**加成扫描根目录并
+      // 触发重扫**——用户只是想导个字幕，不该顺手改了库的扫描范围。
+      bottomNavigationBar: _fileMode
+          ? null
+          : SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(UiSpacing.medium),
+                child: FilledButton.icon(
+                  onPressed: _selectCurrent,
+                  icon: const Icon(Icons.add),
+                  label: Text(widget.confirmLabel),
+                ),
+              ),
+            ),
     );
   }
 
@@ -243,6 +314,12 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
           ),
         ),
       );
+    }
+    // 文件模式：先列可挑的文件，再列子目录（继续下钻）。
+    // 空判定必须两个都算：字幕文件常和音频混在一个没有子目录的文件夹里，
+    // 只看 _subdirs 会把"有 8 个字幕可挑"显示成"此目录为空"。
+    if (_files.isNotEmpty || widget.fileHint != null) {
+      return _withFiles(context);
     }
     if (_subdirs.isEmpty) {
       // 空列表引导：模拟器环境下标准存储可能对 App 不可见。
@@ -280,6 +357,51 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
           onTap: () => _enter(dir),
         );
       },
+    );
+  }
+
+  /// 文件模式：先列可挑的文件，再列子目录（要继续下钻）。
+  Widget _withFiles(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return ListView(
+      children: [
+        if (widget.fileHint != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+                UiSpacing.medium, UiSpacing.small, UiSpacing.medium, 0),
+            child: Text(
+              widget.fileHint!,
+              style:
+                  UiTextStyles.supporting.copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ),
+        if (_files.isEmpty && _subdirs.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(UiSpacing.xLarge),
+            child: Text(
+              '此目录没有可导入的文件',
+              style:
+                  UiTextStyles.supporting.copyWith(color: scheme.onSurfaceVariant),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        for (final file in _files)
+          ListTile(
+            dense: true,
+            leading: Icon(Icons.subtitles_outlined,
+                size: 20, color: scheme.tertiary),
+            title: Text(p.basename(file.path),
+                maxLines: 1, overflow: TextOverflow.ellipsis),
+            onTap: () => widget.onFilePicked?.call(file.path),
+          ),
+        for (final dir in _subdirs)
+          ListTile(
+            dense: true,
+            leading: const Icon(Icons.folder_outlined),
+            title: Text(dir.path.split('/').last),
+            onTap: () => _enter(dir),
+          ),
+      ],
     );
   }
 }

@@ -11,6 +11,7 @@ import 'src/models/work.dart';
 import 'src/providers/audio_provider.dart';
 import 'src/providers/download_provider.dart';
 import 'src/providers/library_provider.dart';
+import 'src/providers/subtitle_library_provider.dart';
 import 'src/providers/mirror_provider.dart';
 import 'src/providers/online_provider.dart';
 import 'src/providers/playlist_provider.dart';
@@ -243,6 +244,19 @@ class KikoLocalApp extends StatelessWidget {
                     }
                   });
                   return provider;
+                },
+                update: (context, library, previous) => previous!,
+              ),
+              // 字幕库（T-H10）：库连接与 sidecar 原料都用闭包现取——
+              // LibraryProvider 的库是异步打开的，构造时取值会永久停在 null。
+              ChangeNotifierProxyProvider<LibraryProvider,
+                  SubtitleLibraryProvider>(
+                create: (context) {
+                  final library = context.read<LibraryProvider>();
+                  return SubtitleLibraryProvider(
+                    dbProvider: () => library.database,
+                    collectSidecarNodes: library.nodesWithLyricOrSubtitle,
+                  );
                 },
                 update: (context, library, previous) => previous!,
               ),

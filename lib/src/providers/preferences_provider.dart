@@ -26,8 +26,18 @@ class PreferencesProvider extends ChangeNotifier {
     _load();
   }
 
+  /// 本次会话内用户是否已改过任一项。
+  ///
+  /// 竞态保护（E-F03）：`_load()` 是异步的，如果用户在它返回前就拨了开关，
+  /// load 回来后会把用户刚选的值覆盖成磁盘上的旧值 —— 表现为"设置点了没生效"。
+  bool _changedLocally = false;
+
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
+    if (_changedLocally) {
+      debugPrint('[Prefs] 用户本次已改过设置，跳过异步 load 回写（防覆盖）');
+      return;
+    }
     _metaEnabled = prefs.getBool(_metaEnabledKey) ?? true;
     _wifiOnly = prefs.getBool(_wifiOnlyKey) ?? false;
     _subtitleDefault = prefs.getBool(_subtitleDefaultKey) ?? false;
@@ -36,24 +46,28 @@ class PreferencesProvider extends ChangeNotifier {
   }
 
   Future<void> setMetaEnabled(bool v) async {
+    _changedLocally = true;
     _metaEnabled = v;
     notifyListeners();
     (await SharedPreferences.getInstance()).setBool(_metaEnabledKey, v);
   }
 
   Future<void> setWifiOnly(bool v) async {
+    _changedLocally = true;
     _wifiOnly = v;
     notifyListeners();
     (await SharedPreferences.getInstance()).setBool(_wifiOnlyKey, v);
   }
 
   Future<void> setSubtitleDefault(bool v) async {
+    _changedLocally = true;
     _subtitleDefault = v;
     notifyListeners();
     (await SharedPreferences.getInstance()).setBool(_subtitleDefaultKey, v);
   }
 
   Future<void> setDlsiteProxy(String v) async {
+    _changedLocally = true;
     final trimmed = v.trim().replaceAll(RegExp(r'^https?://'), '');
     _dlsiteProxy = trimmed;
     notifyListeners();

@@ -264,10 +264,20 @@ class LibraryProvider extends ChangeNotifier {
 
   // ---- 扫描根目录管理（SAF 多目录语义，M2 为文件路径直访版）----
 
+  /// 扫描根变化 = 在途扫描立刻作废（否则旧目录集合会覆盖新配置的结果）。
+  void _invalidateScan(String reason) {
+    if (_scanGeneration > 0 && _scanning) {
+      debugPrint('[Library] 扫描作废（$reason）');
+      _activeScanner?.cancelled = true;
+    }
+    _scanGeneration++;
+  }
+
   Future<bool> addRoot(String path) async {
     if (_roots.contains(path)) return false;
     if (!await Directory(path).exists()) return false;
     _roots.add(path);
+    _invalidateScan('新增扫描根 $path');
     await _persistRoots();
     notifyListeners();
     return true;
@@ -275,6 +285,7 @@ class LibraryProvider extends ChangeNotifier {
 
   Future<void> removeRoot(String path) async {
     _roots.remove(path);
+    _invalidateScan('移除扫描根 $path');
     await _persistRoots();
     notifyListeners();
   }
@@ -287,6 +298,9 @@ class LibraryProvider extends ChangeNotifier {
   // ---- 扫描（PRD §5.9：不阻塞 UI、进度可见、可取消）----
 
   LocalLibraryScanner? _activeScanner;
+
+  /// 扫描代际号（见 rescan 内的代际校验）。
+  int _scanGeneration = 0;
 
   /// 最近一次扫描的统计（供 UI 反馈"无添加"原因）。
   int _lastScannedWorks = 0;
@@ -310,6 +324,10 @@ class LibraryProvider extends ChangeNotifier {
     if (db == null || _roots.isEmpty) return;
 
     _scanning = true;
+    // 代际号：任何"扫描根变化 / 重新发起 / 取消"都会让它前进，
+    // 从而让已过期扫描的结果不再写库。
+    final generation = ++_scanGeneration;
+    final rootsSnapshot = List<String>.of(_roots);
     _scanningPath = null;
     _scanningFound = 0;
     _lastScannedWorks = 0;
@@ -329,24 +347,37 @@ class LibraryProvider extends ChangeNotifier {
         };
       _activeScanner = scanner;
 
-      final scanned = await scanner.scanRoots(_roots);
+      final scanned = await scanner.scanRoots(rootsSnapshot);
       await scanner.cleanOrphanEmbeddedCovers();
+      // 代际校验：扫描期间扫描根被改动 / 用户又发起了新扫描 / 取消过，
+      // 结果就是过期数据。此前只靠 `if (_scanning) return` 挡并发，
+      // 但过期扫描仍会把旧集合 `replaceAll` 进库、把新目录的作品抹掉。
+      if (generation != _scanGeneration) {
+        debugPrint('[Library] 丢弃过期扫描结果（代际 $generation 已作废，'
+            '当前 $_scanGeneration，${scanned.length} 个作品未写库）');
+        _lastScanError = null;
+        return;
+      }
       await db.replaceAll(scanned);
       await _reloadWorks();
       _lastScannedWorks = scanned.length;
     } catch (e) {
-      _lastScanError = e.toString();
+      if (generation == _scanGeneration) _lastScanError = e.toString();
       rethrow;
     } finally {
       _activeScanner = null;
-      _scanning = false;
-      _scanningPath = null;
-      notifyListeners();
+      if (generation == _scanGeneration) {
+        _scanning = false;
+        _scanningPath = null;
+        notifyListeners();
+      }
     }
   }
 
   void cancelScan() {
-    _activeScanner?.cancelled = true;
+    // 取消必须同时作废代际：否则 scanRoots 返回的**半截集合**
+    // 会被 replaceAll 写进库，等于把没扫完的部分当成全部、抹掉既有作品。
+    _invalidateScan('用户取消');
   }
 
   // ---- 作品操作 ----

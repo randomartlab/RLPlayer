@@ -1,20 +1,49 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- M8 本地扫描：文件路径直访（PRD §7 允许的存储访问回退路径） -->
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- M8 本地扫描：文件路径直访（PRD §7 允许的存储访问回退路径）。
+         Android 13+ 走 MANAGE_EXTERNAL_STORAGE / READ_MEDIA_*，
+         READ_EXTERNAL_STORAGE 用 maxSdkVersion=32 分级（避免 13+ 无效权限）。 -->
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+    <!-- Android 13+ 细分媒体权限（本地扫描与封面/字幕文件读取） -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <!-- 悬浮桌面歌词（M5，PRD §5.6.7；仅用户开启时申请） -->
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Android 13+ 本地播放器通行做法：所有文件访问（仅本地扫描使用） -->
-    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <!-- M12 在线模块 / M11 元数据拉取（PRD §7：本地模块全部功能不依赖网络） -->
-    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 联网状态判定（离线横幅/仅 Wi-Fi 下载）；缺它 connectivity 判断不可靠 -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- 后台播放前台服务（M5 通知栏媒体控制） -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
-    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <!-- Android 13+：无通知权限时前台服务通知不可见 → 播放控制入口消失（实机健壮性必修） -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 忽略电池优化（长册 ASMR 后台播放被 ROM 杀掉，M5 权限管理页使用） -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- usesCleartextTraffic：自建 kikoeru 常走 http://192.168.x.x:8888，
+         缺此项系统直接拒绝明文连接（CLEARTEXT communication not permitted）。
+         requestLegacyExternalStorage / preserve：Android 10-11 保留旧存储访问。
+         allowBackup=false：加密存储（登录 token/账号）与本地库由 Android Keystore
+         下的密钥保护，一旦经 Auto Backup / 换机迁移还原到密钥不同的环境就会
+         永久读不出来（表现为「每次都要重新登录」）。整包备份由此关闭；
+         代价是换手机不再自动迁移设置与库——重扫目录与重新登录即可恢复。 -->
     <application
         android:label="RLPlayer"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:usesCleartextTraffic="true"
+        android:requestLegacyExternalStorage="true"
+        android:preserveLegacyExternalStorage="true">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -37,11 +66,14 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <!-- audio_service 官方接入要求：媒体浏览服务 + 媒体按钮接收器 -->
+        <!-- audio_service 官方接入要求：媒体浏览服务 + 媒体按钮接收器。
+             tools:replace：插件 manifest 与 app manifest 同名组件属性冲突时，
+             manifest merger 会直接报错构建失败（借鉴 kikoflu E-E03）。 -->
         <service
             android:name="com.ryanheise.audioservice.AudioService"
             android:foregroundServiceType="mediaPlayback"
-            android:exported="true">
+            android:exported="true"
+            tools:replace="android:exported,android:foregroundServiceType">
             <intent-filter>
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
@@ -49,7 +81,8 @@
 
         <receiver
             android:name="com.ryanheise.audioservice.MediaButtonReceiver"
-            android:exported="true">
+            android:exported="true"
+            tools:replace="android:exported">
             <intent-filter>
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
             </intent-filter>

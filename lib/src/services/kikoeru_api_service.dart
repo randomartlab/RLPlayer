@@ -10,35 +10,99 @@ import '../models/online_models.dart';
 class KikoeruApiService {
   KikoeruApiService() {
     _dio = Dio(BaseOptions(
-      connectTimeout: const Duration(seconds: 10),
-      receiveTimeout: const Duration(seconds: 10),
-      headers: {'Accept': 'application/json'},
+      connectTimeout: const Duration(seconds: 15),
+      receiveTimeout: const Duration(seconds: 15),
+      headers: {'Accept': 'application/json', 'Accept-Encoding': 'gzip'},
     ));
     _dio.interceptors.add(InterceptorsWrapper(
       onRequest: (options, handler) {
-        if (_token != null && _token!.isNotEmpty) {
+        // 官方站（api.asmr.*）走 WAF，非浏览器 UA 会被 403 拦掉；
+        // 自建 kikoeru 用应用标识（对齐 kikoflu ServerUtils.isOfficialServer）。
+        if (isOfficialHost(_host)) {
+          options.headers['User-Agent'] = _browserUa;
+          options.headers['Referer'] = 'https://www.asmr.one/';
+          options.headers['Origin'] = 'https://www.asmr.one';
+        } else {
+          options.headers['User-Agent'] = 'RLPlayer';
+        }
+        // 登录/注册请求不得带旧会话（否则新账号会被旧 token 干扰）。
+        final isAuthEndpoint = options.method == 'POST' &&
+            (options.path.contains('/api/auth/me') ||
+                options.path.contains('/api/auth/signup') ||
+                options.path.contains('/api/auth/reg'));
+        if (!isAuthEndpoint && _token != null && _token!.isNotEmpty) {
           options.headers['Authorization'] = 'Bearer $_token';
         }
         handler.next(options);
       },
+      onError: (error, handler) async {
+        // 连接超时重试一次（冷启动校验常见，避免把网络抖动当凭证失效）。
+        if (error.type == DioExceptionType.connectionTimeout &&
+            error.requestOptions.extra['retried'] != true) {
+          error.requestOptions.extra['retried'] = true;
+          try {
+            return handler.resolve(await _dio.fetch(error.requestOptions));
+          } catch (_) {
+            return handler.next(error);
+          }
+        }
+        handler.next(error);
+      },
     ));
   }
+
+  static const String _browserUa =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36';
+
+  /// 官方站判定（含 asmr-100/200/300 镜像，关键字对齐 kikoflu）。
+  static bool isOfficialHost(String? host) =>
+      host != null && host.contains('api.asmr');
 
   late final Dio _dio;
   String? _host;
   String? _token;
 
+  /// 各镜像已登录会话（规范化 base URL → token）。
+  ///
+  /// 关键修复（实机反馈 2026-10-05「退出再打开就要重新登录」）：
+  /// 此前 `switchHost(host)` 省略 token 会把 `_token` 直接置 null
+  /// （init 的第二参可选 = null），于是 withLoginHost / fetchWorkReviews
+  /// 的 `finally { api.switchHost(prev) }` 一执行，整个会话内后续所有
+  /// 直连 `api.*` 的请求都退化成游客（收藏 401、封面丢 ?token=）。
+  /// 现在按 host 记忆 token：不带 token 参数 = 取该 host 记忆过的会话。
+  final Map<String, String> _tokensByHost = {};
+
   /// 当前镜像 base URL（含 https:// 前缀）。
   String get host => _host ?? '';
   String? get token => _token;
 
+  /// 切换镜像。[token] 传 null = 沿用该 host 已记忆的会话；
+  /// 传空串 = 显式以游客身份访问该 host。
   void init(String host, [String? token]) {
-    _host = normalizeHost(host);
-    _token = token;
-    _dio.options.baseUrl = _host!;
+    final normalized = normalizeHost(host);
+    if (token != null) {
+      if (token.isEmpty) {
+        _tokensByHost.remove(normalized);
+        _token = null;
+      } else {
+        _tokensByHost[normalized] = token;
+        _token = token;
+      }
+    } else {
+      _token = _tokensByHost[normalized];
+    }
+    _host = normalized;
+    _dio.options.baseUrl = normalized;
   }
 
   void switchHost(String host, [String? token]) => init(host, token);
+
+  /// 清除某 host 的已记忆会话（登出 / 凭证确认作废时）。
+  void forgetToken(String host) {
+    _tokensByHost.remove(normalizeHost(host));
+    if (_host == normalizeHost(host)) _token = null;
+  }
 
   static String normalizeHost(String host) {
     if (host.startsWith('http://') || host.startsWith('https://')) {
@@ -98,13 +162,27 @@ class KikoeruApiService {
       throw KikoeruApiException('登录失败：服务端未返回 token', null);
     }
     _token = token;
+    if (_host != null) _tokensByHost[_host!] = token;
+    debugPrint('[Auth][api] 登录成功 host=$_host token 长度=${token.length}');
     return OnlineUser(
       id: (data['id'] as num?)?.toInt() ?? 0,
       name: (data['name'] ?? name) as String,
     );
   }
 
-  void logout() => _token = null;
+  void logout() => forgetToken(_host ?? '');
+
+  /// 会话校验（对齐 kikoflu `_refreshUserInfo`）：GET /api/auth/me 带 token。
+  ///
+  /// 这是"凭证是否仍有效"的权威判定端点——不能用业务端点代替：
+  /// 业务端点可能因风控 403 / 端点缺失 404 / 空数据而误判成"登录失效"，
+  /// 从而在每次冷启动时删掉本来有效的 token。
+  Future<Map<String, dynamic>> getUserInfo() async {
+    final response = await _dio.get('/api/auth/me');
+    final data = response.data;
+    if (data is Map) return Map<String, dynamic>.from(data);
+    throw KikoeruApiException('会话校验返回格式异常', response.statusCode);
+  }
 
   // ---- 作品列表（游客可浏览） ----
 

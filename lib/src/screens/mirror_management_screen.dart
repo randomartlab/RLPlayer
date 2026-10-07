@@ -71,6 +71,7 @@ class _MirrorManagementScreenState extends State<MirrorManagementScreen> {
   Future<void> _showLoginDialog() async {
     final nameController = TextEditingController();
     final passwordController = TextEditingController();
+    final remember = ValueNotifier<bool>(false);
     final mirror = context.read<MirrorProvider>();
 
     await showDialog<void>(
@@ -90,6 +91,20 @@ class _MirrorManagementScreenState extends State<MirrorManagementScreen> {
               decoration: const InputDecoration(labelText: '密码'),
               obscureText: true,
             ),
+            // 记住账号 = 把用户名/密码一并存入加密存储，token 被服务端
+            // 判定过期后冷启动可自动重登（否则必须手动再登一次）。
+            ListenableBuilder(
+              listenable: remember,
+              builder: (context, _) => CheckboxListTile(
+                controlAffinity: ListTileControlAffinity.leading,
+                contentPadding: EdgeInsets.zero,
+                value: remember.value,
+                onChanged: (v) => remember.value = v ?? false,
+                title: const Text('记住账号（自动续登）'),
+                subtitle: const Text(
+                    '账号与密码存入本机加密存储；不勾选则只保持当前 token'),
+              ),
+            ),
           ],
         ),
         actions: [
@@ -105,15 +120,20 @@ class _MirrorManagementScreenState extends State<MirrorManagementScreen> {
                 final user = await mirror.login(
                   nameController.text.trim(),
                   passwordController.text,
+                  remember: remember.value,
                 );
                 navigator.pop();
+                final storeError = mirror.tokenStoreError;
                 messenger.showSnackBar(
                   SnackBar(
-                    content: Text('登录成功：${user.name}'),
-                    duration: const Duration(seconds: 2),
+                    content: Text(storeError == null
+                        ? '登录成功：${user.name}'
+                        : '登录成功，但$storeError'),
+                    duration: Duration(seconds: storeError == null ? 2 : 6),
                   ),
                 );
               } catch (e) {
+                navigator.pop();
                 messenger.showSnackBar(
                   SnackBar(
                     content: Text('登录失败：$e'),
@@ -165,7 +185,18 @@ class _MirrorManagementScreenState extends State<MirrorManagementScreen> {
                     title: Text(mirror.currentUser != null
                         ? mirror.currentUser!.name
                         : '未登录（游客浏览）'),
-                    subtitle: Text('当前镜像：${mirror.activeHost}'),
+                    // 会话所在镜像与当前浏览镜像分开显示：
+                    // 自动测速会把浏览切到别的镜像，此前被误读成"掉登录"。
+                    subtitle: Text(
+                      mirror.currentUser == null
+                          ? '当前浏览：${mirror.activeHost}'
+                          : '登录于 ${mirror.loginHost ?? mirror.activeHost}'
+                              '　·　当前浏览 ${mirror.activeHost}'
+                              '\n记住账号：'
+                              '${mirror.rememberedHosts.isNotEmpty ? '已记住（${mirror.rememberedHosts.join('、')}）' : '未勾选（token 过期需手动重登）'}',
+                      style: UiTextStyles.supporting,
+                    ),
+                    isThreeLine: mirror.currentUser != null,
                     trailing: mirror.currentUser != null
                         ? TextButton(
                             onPressed: () => mirror.logout(),
@@ -176,6 +207,17 @@ class _MirrorManagementScreenState extends State<MirrorManagementScreen> {
                             child: const Text('登录'),
                           ),
                   ),
+                  if (mirror.tokenStoreError != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: UiSpacing.large,
+                          vertical: UiSpacing.small),
+                      child: Text(
+                        '⚠ ${mirror.tokenStoreError}',
+                        style: UiTextStyles.supporting
+                            .copyWith(color: scheme.error),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -276,6 +318,42 @@ class _MirrorManagementScreenState extends State<MirrorManagementScreen> {
                       ],
                     ),
                   ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: UiSpacing.medium),
+
+          // ---- 登录诊断（不连 adb 也能判断"写不进去"还是"被删了"）----
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: UiSpacing.small),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: UiSpacing.large),
+                    child: Text('登录诊断',
+                        style: UiTextStyles.supporting
+                            .copyWith(color: scheme.onSurfaceVariant)),
+                  ),
+                  if (mirror.authLog.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(
+                          horizontal: UiSpacing.large,
+                          vertical: UiSpacing.small),
+                      child: Text('本次启动暂无登录记录',
+                          style: UiTextStyles.supporting),
+                    )
+                  else
+                    for (final line in mirror.authLog.reversed)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: UiSpacing.large, vertical: 2),
+                        child: SelectableText(line,
+                            style: UiTextStyles.supporting),
+                      ),
                 ],
               ),
             ),

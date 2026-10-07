@@ -48,6 +48,7 @@ class MirrorProvider extends ChangeNotifier {
   static const String _pinnedHostKey = 'mirror_pinned_host';
   static const String _activeHostKey = 'mirror_active_host';
   static const String _userKeyPrefix = 'mirror_user_';
+  static const String _rememberKeyPrefix = 'mirror_remember_';
 
   /// 内置默认实例（PRD：asmr.one）。
   static const String defaultHost = 'api.asmr.one';
@@ -80,6 +81,10 @@ class MirrorProvider extends ChangeNotifier {
   /// 各实例登录状态（host → 用户）；Token 在 secure storage。
   final Map<String, OnlineUser> _users = {};
 
+  /// 已勾选"记住账号"的镜像（供设置页同步展示）。
+  final Set<String> _rememberedHosts = {};
+  Set<String> get rememberedHosts => Set<String>.of(_rememberedHosts);
+
   /// 连续失败计数（触发自动重测切换，PRD 决策 1）。
   int _consecutiveFailures = 0;
 
@@ -96,8 +101,22 @@ class MirrorProvider extends ChangeNotifier {
       .cast<MirrorInstance?>()
       .firstOrNull;
 
+  /// 当前显示用的登录用户。
+  ///
+  /// 自动测速会把 `_activeHost` 切到别的镜像（那上面没有会话），
+  /// 因此必须回落到"任意一个已登录镜像"，否则界面会在切镜像后
+  /// 显示「未登录（游客浏览）」——实机反馈的"掉登录"观感即来源于此。
   OnlineUser? get currentUser =>
-      _users[_activeHost] ?? _users[defaultHost];
+      _users[_activeHost] ?? _users[defaultHost] ?? _users.values.firstOrNull;
+
+  /// 会话实际所在的镜像（与"当前浏览用的镜像"区分开）。
+  String? get loginHost {
+    if (_defaultToken != null && _defaultToken!.isNotEmpty) return defaultHost;
+    for (final e in _customTokens.entries) {
+      if (e.value.isNotEmpty) return e.key;
+    }
+    return null;
+  }
 
   /// 任一镜像有登录会话（评论等需要登录的功能判断，2026-09-02）。
   bool get hasAnyLogin =>
@@ -158,7 +177,7 @@ class MirrorProvider extends ChangeNotifier {
     _initializing = false;
     notifyListeners();
 
-    // 恢复各实例登录态（Token 加密存储）。
+    // 恢复各实例登录态（本地优先，不等网络）。
     await _restoreSessions();
 
     // 冷启动后台自动测速选优（PRD 决策 1）。
@@ -167,55 +186,157 @@ class MirrorProvider extends ChangeNotifier {
     } else {
       _applyActiveMirror();
     }
+
+    // 后台校验会话有效性（仅 401 视为凭证作废）。
+    unawaited(_validateSessions());
   }
 
+  /// 会话诊断流水（供「服务器与账号」页直接查看，不必连 adb logcat）。
+  final List<String> _authLog = [];
+  List<String> get authLog => List.unmodifiable(_authLog);
+  String? _tokenStoreError;
+  String? get tokenStoreError => _tokenStoreError;
+
+  void _logAuth(String message) {
+    _authLog.add(message);
+    if (_authLog.length > 24) _authLog.removeAt(0);
+    debugPrint('[Auth] $message');
+  }
+
+  /// 冷启动恢复：**先按本地已有 token + 用户名判定已登录**，再做后台校验。
+  ///
+  /// 修复实机反馈 2026-10-05「退出再打开就要重新登录」的两处根因：
+  /// 1) 旧实现在恢复时同步打 `/api/favourites` 校验，该业务端点返回
+  ///    401/403 就 `storage.delete` 把有效 token 删了（每天冷启动删一次）；
+  /// 2) 旧实现只在校验通过后才填 `_users`，校验抛错时即使 token 已在内存，
+  ///    `currentUser` 仍为 null → 界面显示「未登录（游客浏览）」，
+  ///    而收藏/标记其实还是登录态（`hasAnyLogin` 为 true）。
   Future<void> _restoreSessions() async {
     const storage = FlutterSecureStorage();
+    // 插件自检（Android）：主版本升级后旧数据可能已无法解密。
+    // flutter_secure_storage 10.x → 11.0.0 属破坏性变更，官方文档明确
+    // "data saved using deprecated algorithms will be unusable"；11.0.0 的
+    // key-cipher marker 读取缺陷到 11.1.1 才修。这条日志能一眼区分
+    // 「token 被误删」与「加密存储根本读不出来」。
+    try {
+      final up = await storage.checkUpgradeStatus();
+      _logAuth('加密存储自检 state=${up.state.name} reason=${up.reason.name} '
+          '条目=${up.entryCount} 下次访问将丢弃=${up.willDiscardOnNextAccess}'
+          '${up.details == null ? '' : ' · ${up.details}'}');
+    } catch (e) {
+      _logAuth('加密存储自检不可用：${e.runtimeType}');
+    }
+    final prefs = await SharedPreferences.getInstance();
     for (final mirror in _mirrors) {
+      String? token;
       try {
-        final token = await storage.read(key: _tokenKey(mirror.host));
-        if (token != null && token.isNotEmpty) {
-          // 写回内存（关键：_applyActiveMirror 依赖 _defaultToken/
-          // _customTokens，此前恢复只填 _users → 启动后/切镜像即掉登录）。
-          if (mirror.host == defaultHost) {
-            _defaultToken = token;
-          } else {
-            _customTokens[mirror.host] = token;
-          }
-          // 验证 token 有效性（拉一次用户名）；失败则清除。
-          api.switchHost(mirror.host, token);
-          await api.getFavorites(page: 1);
-          // 无异常即 token 有效；用户名从收藏接口不可得，存本地。
-          final prefs = await SharedPreferences.getInstance();
-          final name = prefs.getString(_userKeyPrefix + mirror.host) ?? '';
-          if (name.isNotEmpty) {
-            _users[mirror.host] = OnlineUser(id: 0, name: name);
-          }
-          debugPrint('[Mirror] 恢复登录: ${mirror.host}');
-        }
+        token = await storage.read(key: _tokenKey(mirror.host));
       } catch (e) {
-        // 仅 401/403（凭证无效）清除；网络抖动等保留 token，
-        // 否则冷启动网络不佳会误删登录（实机反馈 2026-09-03 登录态掉）。
-        final status = e is DioException ? e.response?.statusCode : null;
-        final invalid = status == 401 || status == 403;
-        if (invalid) {
-          if (mirror.host == defaultHost) {
-            _defaultToken = null;
-          } else {
-            _customTokens.remove(mirror.host);
-          }
-          unawaited(storage.delete(key: _tokenKey(mirror.host)));
-          debugPrint('[Mirror] 登录失效清除: ${mirror.host}');
-        } else {
-          debugPrint('[Mirror] 恢复校验暂不可达（保留登录）: ${mirror.host}');
-        }
+        // 读加密存储抛错（Keystore 异常/系统杀策略）→ 不删数据，只记录。
+        _logAuth('读取失败 ${mirror.host}：${e.runtimeType}（保留已存数据）');
+        continue;
       }
+      if (token == null || token.isEmpty) {
+        _logAuth('无已存会话：${mirror.host}');
+        continue;
+      }
+      if (mirror.host == defaultHost) {
+        _defaultToken = token;
+      } else {
+        _customTokens[mirror.host] = token;
+      }
+      final name = prefs.getString(_userKeyPrefix + mirror.host) ?? '';
+      if (name.isNotEmpty) {
+        _users[mirror.host] = OnlineUser(id: 0, name: name);
+      }
+      if (prefs.getBool(_rememberKeyPrefix + mirror.host) ?? false) {
+        _rememberedHosts.add(mirror.host);
+      }
+      _logAuth('已恢复会话 ${mirror.host}（token ${token.length} 位'
+          '${name.isEmpty ? '' : '，$name'}）');
+      notifyListeners();
     }
     _applyActiveMirror();
     notifyListeners();
   }
 
+  /// 会话里当前持有 token 的镜像（host → token）。
+  Map<String, String> get _sessionsWithToken {
+    final out = <String, String>{};
+    final def = _defaultToken;
+    if (def != null && def.isNotEmpty) out[defaultHost] = def;
+    for (final e in _customTokens.entries) {
+      if (e.value.isNotEmpty) out[e.key] = e.value;
+    }
+    return out;
+  }
+
+  /// 后台校验：GET /api/auth/me。**只有 401 才判定凭证作废**。
+  ///
+  /// 403 = WAF/风控（asmr.one 对非浏览器 UA 常见），5xx/超时 = 服务端或网络，
+  /// 这些都不能证明 token 无效，一律保留会话。
+  Future<void> _validateSessions() async {
+    final sessions = _sessionsWithToken;
+    if (sessions.isEmpty) return;
+    for (final entry in sessions.entries) {
+      final host = entry.key;
+      try {
+        api.switchHost(host, entry.value);
+        final info = await api.getUserInfo();
+        final name = (info['name'] ??
+                (info['user'] is Map ? (info['user'] as Map)['name'] : null))
+            ?.toString();
+        final prefs = await SharedPreferences.getInstance();
+        if (name != null && name.isNotEmpty) {
+          _users[host] = OnlineUser(
+              id: (info['id'] as num?)?.toInt() ?? 0, name: name);
+          await prefs.setString(_userKeyPrefix + host, name);
+        } else if (!_users.containsKey(host)) {
+          _users[host] = OnlineUser(id: 0, name: host.split('.').first);
+        }
+        _logAuth('会话有效 $host');
+      } catch (e) {
+        final status = e is DioException ? e.response?.statusCode : null;
+        if (status == 401) {
+          _logAuth('凭证已失效 $host（401）→ 尝试用已记住的账号静默重登');
+          final revived = await _trySilentRelogin(host);
+          if (!revived) {
+            await _dropSession(host, '401 且无可用凭据');
+          } else {
+            _logAuth('静默重登成功 $host');
+          }
+        } else {
+          _logAuth('暂无法校验 $host（${status ?? e.runtimeType}）→ 保留会话');
+        }
+      }
+      notifyListeners();
+    }
+    _applyActiveMirror();
+    notifyListeners();
+  }
+
+  /// 丢弃某镜像会话（token + 用户名 + 记住的账号）。
+  Future<void> _dropSession(String host, String reason) async {
+    if (host == defaultHost) {
+      _defaultToken = null;
+    } else {
+      _customTokens.remove(host);
+    }
+    _users.remove(host);
+    _rememberedHosts.remove(host);
+    api.forgetToken(host);
+    const storage = FlutterSecureStorage();
+    await storage.delete(key: _tokenKey(host));
+    await storage.delete(key: _accountKey(host));
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_userKeyPrefix + host);
+    await prefs.setBool(_rememberKeyPrefix + host, false);
+    _logAuth('已清除会话 $host（$reason）');
+    notifyListeners();
+  }
+
   static String _tokenKey(String host) => 'kikoeru_token_$host';
+  static String _accountKey(String host) => 'kikoeru_account_$host';
 
   // ---- 镜像管理 ----
 
@@ -468,39 +589,102 @@ class MirrorProvider extends ChangeNotifier {
     }
   }
 
-  Future<OnlineUser> login(String name, String password) async {
-    api.switchHost(_activeHost);
+  /// 登录当前镜像。[remember] = true 时把账号一并存入加密存储，
+  /// 服务端 token 过期（401）后冷启动可自动重新登录（kikoflu 同款做法）。
+  /// 默认不记——密码存本地由用户显式勾选决定。
+  Future<OnlineUser> login(String name, String password,
+      {bool remember = false}) async {
+    final host = _activeHost;
+    api.switchHost(host, '');
     final user = await api.login(name, password);
-    _users[_activeHost] = user;
+    _users[host] = user;
+    final token = api.token ?? '';
+    _tokenStoreError = null;
 
     const storage = FlutterSecureStorage();
-    await storage.write(key: _tokenKey(_activeHost), value: api.token ?? '');
-    if (_activeHost == defaultHost) {
-      _defaultToken = api.token;
+    if (token.isEmpty) {
+      _tokenStoreError = '服务端未返回 token，无法保持登录';
+      _logAuth('登录异常 $host：服务端未返回 token');
     } else {
-      _customTokens[_activeHost] = api.token ?? '';
+      if (host == defaultHost) {
+        _defaultToken = token;
+      } else {
+        _customTokens[host] = token;
+      }
+      try {
+        await storage.write(key: _tokenKey(host), value: token);
+        _logAuth('已写入 token $host（${token.length} 位）');
+      } catch (e) {
+        // 关键取证点：写入失败 = 本次会话有效但下次冷启动必然掉登录。
+        _tokenStoreError = '登录态写入加密存储失败：$e';
+        _logAuth('写入 token 失败 $host：${e.runtimeType} —— 冷启动会掉登录');
+      }
     }
 
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_userKeyPrefix + _activeHost, user.name);
+    await prefs.setString(_userKeyPrefix + host, user.name);
+    await prefs.setBool(_rememberKeyPrefix + host, remember);
+    if (remember && token.isNotEmpty) {
+      try {
+        await storage.write(
+          key: _accountKey(host),
+          value: jsonEncode({'name': name, 'password': password}),
+        );
+        _rememberedHosts.add(host);
+        _logAuth('已记住账号 $host（token 过期可自动重登）');
+      } catch (e) {
+        _logAuth('账号存入失败 $host：${e.runtimeType}');
+      }
+    } else {
+      _rememberedHosts.remove(host);
+      await storage.delete(key: _accountKey(host));
+    }
     notifyListeners();
     return user;
   }
 
+  /// 用记住的账号静默重登（校验 401 后调用）。成功返回 true。
+  Future<bool> _trySilentRelogin(String host) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!(prefs.getBool(_rememberKeyPrefix + host) ?? false)) return false;
+    String? raw;
+    try {
+      raw = await const FlutterSecureStorage().read(key: _accountKey(host));
+    } catch (e) {
+      _logAuth('读取记住的账号失败 $host：${e.runtimeType}');
+      return false;
+    }
+    if (raw == null || raw.isEmpty) return false;
+    try {
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      final name = map['name'] as String;
+      final password = map['password'] as String;
+      api.switchHost(host, '');
+      final user = await api.login(name, password);
+      final token = api.token ?? '';
+      if (token.isEmpty) return false;
+      if (host == defaultHost) {
+        _defaultToken = token;
+      } else {
+        _customTokens[host] = token;
+      }
+      _users[host] = user;
+      await const FlutterSecureStorage()
+          .write(key: _tokenKey(host), value: token);
+      await prefs.setString(_userKeyPrefix + host, name);
+      _rememberedHosts.add(host);
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _logAuth('静默重登失败 $host：${e.runtimeType}');
+      return false;
+    }
+  }
+
+  /// 登出：清除该镜像的 token、用户名与记住的账号。
   Future<void> logout() async {
     final host = _activeHost;
-    _users.remove(host);
-    api.logout();
-    const storage = FlutterSecureStorage();
-    await storage.delete(key: _tokenKey(host));
-    if (host == defaultHost) {
-      _defaultToken = null;
-    } else {
-      _customTokens.remove(host);
-    }
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_userKeyPrefix + host);
-    notifyListeners();
+    await _dropSession(host, '用户主动登出');
   }
 
   // ---- 失败自动切换（连续失败 ≥3 次，PRD 决策 1） ----

@@ -22,6 +22,10 @@ class AudioTrack {
   /// 本地字幕文件路径（vtt/srt，在线播放按 RJ 号从本地库回填；本地优先）。
   final String? subtitlePath;
 
+  /// 所属作品号（RJ/BJ/VJ）。播放中一键标记五态与评分要用它写 work_status
+  /// 与站端 review（T-A11）；null = 未识别作品，此时不提供标记入口。
+  final String? rjCode;
+
   const AudioTrack({
     required this.id,
     required this.title,
@@ -32,6 +36,7 @@ class AudioTrack {
     this.lyricPath,
     this.subtitleUrl,
     this.subtitlePath,
+    this.rjCode,
   });
 
   /// 播放会话落盘用（进程被杀后恢复队列；见 PlaybackSessionStore）。
@@ -45,6 +50,7 @@ class AudioTrack {
         'lyricPath': lyricPath,
         'subtitleUrl': subtitleUrl,
         'subtitlePath': subtitlePath,
+        'rjCode': rjCode,
       };
 
   static AudioTrack fromJson(Map<String, dynamic> json) => AudioTrack(
@@ -57,5 +63,6 @@ class AudioTrack {
         lyricPath: json['lyricPath'] as String?,
         subtitleUrl: json['subtitleUrl'] as String?,
         subtitlePath: json['subtitlePath'] as String?,
+        rjCode: json['rjCode'] as String?,
       );
 }

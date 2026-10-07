@@ -23,6 +23,7 @@ List<AudioTrack> tracksOf(Work work, List<FileNode> nodes) {
             // 字幕路径也要带上：原来只填 lyricPath，扫描期关联到的
             // .vtt/.srt/.ass 字幕在播放页永远取不到（T-B06 的真实缺口）。
             subtitlePath: node.subtitlePath,
+            rjCode: work.rjCode,
           ))
       .toList();
 }

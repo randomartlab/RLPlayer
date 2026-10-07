@@ -7,6 +7,7 @@ import '../providers/mirror_provider.dart';
 import 'package:provider/provider.dart';
 import '../utils/cover_loading.dart';
 import '../utils/ui_tokens.dart';
+import 'work_status_sheet.dart';
 
 /// 作品卡片三变体（KikoFlu `enhanced_work_card.dart` 移植 + 本地化改造，
 /// PRD §5.4 / UI 规范 §4.1）。
@@ -50,16 +51,26 @@ class EnhancedWorkCard extends StatelessWidget {
     final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
     final hideText = textScale >= 1.5 && size != WorkCardSize.list;
 
+    // 长按快速标记（T-E01）：默认行为放在卡片内部而不是逐个调用点传参。
+    // 封面墙的卡散在 works/my/search 五处列表里，逐处传必漏（紧凑卡就是这么
+    // 漏掉 onLongPress 的）；放这里所有作品卡一次生效。
+    final effectiveLongPress = onLongPress ??
+        () => showWorkStatusSheet(context,
+            rjCode: work.rjCode, workTitle: work.title);
+
     return switch (size) {
       WorkCardSize.compact => _CompactCard(
-          work: work, onTap: onTap, hideText: hideText),
+          work: work,
+          onTap: onTap,
+          onLongPress: effectiveLongPress,
+          hideText: hideText),
       WorkCardSize.list => _ListCard(
           work: work,
           onTap: onTap,
-          onLongPress: onLongPress,
+          onLongPress: effectiveLongPress,
         ),
       WorkCardSize.medium => _MediumCard(
-          work: work, onTap: onTap, onLongPress: onLongPress,
+          work: work, onTap: onTap, onLongPress: effectiveLongPress,
           hideText: hideText),
     };
   }
@@ -377,16 +388,25 @@ class _MediumCard extends StatelessWidget {
 // ---- 紧凑卡（小网格）----
 
 class _CompactCard extends StatelessWidget {
-  const _CompactCard({required this.work, required this.onTap, this.hideText = false});
+  const _CompactCard(
+      {required this.work,
+      required this.onTap,
+      this.onLongPress,
+      this.hideText = false});
 
   final Work work;
   final VoidCallback onTap;
+
+  /// 紧凑卡以前没接 onLongPress：长按快速标记（T-E01）在封面墙最常用的
+  /// 这个形态上完全不生效，只在列表卡与中卡能用。
+  final VoidCallback? onLongPress;
   final bool hideText;
 
   @override
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
+      onLongPress: onLongPress,
       borderRadius: BorderRadius.circular(UiRadii.control),
       child: Padding(
         padding: const EdgeInsets.all(6),

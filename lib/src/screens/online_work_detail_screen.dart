@@ -269,6 +269,7 @@ class _OnlineWorkDetailScreenState extends State<OnlineWorkDetailScreen> {
           artworkUrl: mirror.api.coverUrl(detail.id),
           lyricPath: localLyricPath,
           subtitlePath: localSubtitlePath,
+          rjCode: detail.rjCode,
           subtitleUrl: subtitle != null
               ? mirror.api.nodeStreamUrl(subtitle)
               : null,

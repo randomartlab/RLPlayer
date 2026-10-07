@@ -26,6 +26,7 @@ import '../widgets/player/lyric_view.dart';
 import '../widgets/player/playlist_dialog.dart';
 import '../widgets/privacy_cover_blur.dart';
 import '../widgets/player/subtitle_offset_sheet.dart';
+import '../widgets/work_status_sheet.dart';
 
 /// 全屏播放器（KikoFlu `audio_player_screen.dart` Android 版骨架，PRD §5.6）。
 ///
@@ -710,6 +711,13 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
                   onPressed: c.translating ? null : _translateOrToggle,
                 );
               },
+            ),
+            IconButton(
+              icon: const Icon(Icons.bookmark_border),
+              iconSize: UiIconSize.standard,
+              tooltip: '标记进度与评分',
+              onPressed: () => showWorkStatusSheetForTrack(
+                  context, audio.currentTrack),
             ),
             IconButton(
               icon: const Icon(Icons.lyrics_outlined),

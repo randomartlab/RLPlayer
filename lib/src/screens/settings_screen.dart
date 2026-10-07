@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/library_provider.dart';
@@ -10,6 +11,7 @@ import '../providers/mirror_provider.dart';
 import '../providers/theme_mode.dart';
 import '../providers/theme_provider.dart';
 import '../providers/ui_settings_provider.dart';
+import '../providers/update_provider.dart';
 import '../services/privacy_mode.dart';
 import '../utils/app_constants.dart';
 import '../utils/ui_tokens.dart';
@@ -436,6 +438,28 @@ class SettingsScreen extends StatelessWidget {
                       builder: (context) => const HelpScreen()),
                 ),
               ),
+              // 检查更新（T-D06）：主动点才发请求并给结果，
+              // 与启动时的静默检查分开 —— 用户主动做的事不能静默失败。
+              Builder(builder: (context) {
+                final update = context.watch<UpdateProvider>();
+                return ListTile(
+                  leading: _LeadingIcon(
+                      icon: Icons.system_update_alt, context: context),
+                  title: const Text('检查更新'),
+                  subtitle: Text(update.hasUpdate
+                      ? '发现新版本 ${update.latestVersion}'
+                      : '当前 v$kAppVersion'),
+                  trailing: update.hasUpdate
+                      ? Badge(
+                          backgroundColor:
+                              Theme.of(context).colorScheme.error,
+                          smallSize: 7,
+                          child: const Icon(Icons.chevron_right),
+                        )
+                      : const Icon(Icons.chevron_right),
+                  onTap: () => _checkUpdate(context, update),
+                );
+              }),
             ],
           ),
         ],
@@ -445,6 +469,52 @@ class SettingsScreen extends StatelessWidget {
 
   /// 确认清空播放历史（2026-09-03）。
   /// 全局元数据手动刷新（2026-09-04）：遍历本地 RJ 强制拉取一次。
+  /// 主动检查更新（T-D06）：用户点出来的动作必须有回音，
+  /// 不能像启动时那样静默 —— 这里三种结果都给提示。
+  Future<void> _checkUpdate(
+      BuildContext context, UpdateProvider update) async {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(const SnackBar(
+        content: Text('正在检查…'), duration: Duration(seconds: 2)));
+    final latest = await update.checkManually();
+    if (latest == null) {
+      messenger.showSnackBar(const SnackBar(
+          content: Text('没取到版本信息（网络不通或接口被限流）'),
+          duration: Duration(seconds: 3)));
+      return;
+    }
+    if (!update.hasUpdate) {
+      messenger.showSnackBar(SnackBar(
+          content: Text('已是最新版（$latest）'),
+          duration: const Duration(seconds: 2)));
+      return;
+    }
+    // 有新版：给"去下载"与"知道了"两个选择。点任一都算知晓，红点不再亮。
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('发现新版本'),
+        content: Text('v$kAppVersion → $latest\n\n'
+            '复制下载地址到浏览器打开：\n${update.updateUrl}'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('知道了')),
+          FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('复制地址')),
+        ],
+      ),
+    );
+    if (go == true) {
+      await Clipboard.setData(ClipboardData(text: update.updateUrl ?? ''));
+      messenger.showSnackBar(const SnackBar(
+          content: Text('已复制，浏览器粘贴打开'),
+          duration: Duration(seconds: 2)));
+    }
+    await update.dismiss();
+  }
+
   Future<void> _refreshAllMeta(BuildContext context) async {
     final library = context.read<LibraryProvider>();
     final metaService = context.read<NetMetaService>();

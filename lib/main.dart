@@ -12,6 +12,7 @@ import 'src/providers/audio_provider.dart';
 import 'src/providers/download_provider.dart';
 import 'src/providers/library_provider.dart';
 import 'src/providers/subtitle_library_provider.dart';
+import 'src/providers/update_provider.dart';
 import 'src/services/privacy_mode.dart';
 import 'src/providers/mirror_provider.dart';
 import 'src/providers/online_provider.dart';
@@ -200,6 +201,8 @@ class KikoLocalApp extends StatelessWidget {
         // 防社死（T-H02/H03）：单例 store —— 设置页 watch 它，播放内核
         // （不是 widget，拿不到 context）直接读 PrivacyModeStore.instance。
         ChangeNotifierProvider(create: (_) => PrivacyModeStore.instance),
+        // 检查新版（T-D06）：红点挂底栏「设置」与设置页条目。
+        ChangeNotifierProvider(create: (_) => UpdateProvider()),
       ],
       child: DynamicColorBuilder(
         builder: (lightDynamic, darkDynamic) {

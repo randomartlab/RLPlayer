@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'dart:async';
+
 import '../providers/ui_settings_provider.dart';
+import '../providers/update_provider.dart';
 import '../widgets/main_bottom_navigation_bar.dart';
 import 'my_screen.dart';
 import 'search_screen.dart';
@@ -41,6 +44,11 @@ class _MainScreenState extends State<MainScreen> {
       ),
       const SettingsScreen(key: PageStorageKey('settings_screen')),
     ];
+    // 静默检查新版（T-D06）：等一帧再取 provider —— initState 时树还没建完。
+    // 失败在 provider 内部静默处理，不弹任何东西。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(context.read<UpdateProvider>().checkSilently());
+    });
   }
 
   List<NavigationDestination> _buildDestinations(BuildContext context) {
@@ -60,12 +68,30 @@ class _MainScreenState extends State<MainScreen> {
         selectedIcon: Icon(Icons.favorite),
         label: '我的',
       ),
-      const NavigationDestination(
-        icon: Icon(Icons.settings_outlined),
-        selectedIcon: Icon(Icons.settings),
+      NavigationDestination(
+        // 有新版时设置图标挂红点（T-D06）。Badge 在 destination 的 icon 槽里
+        // 高度受限，所以用 8px 圆点贴右上角，不写数字。
+        icon: _updateBadge(
+          context,
+          const Icon(Icons.settings_outlined),
+        ),
+        selectedIcon: _updateBadge(
+          context,
+          const Icon(Icons.settings),
+        ),
         label: '设置',
       ),
     ];
+  }
+
+  /// 有新版才包红点，没新版返回原图标（不给每个图标都套一层 Badge）。
+  Widget _updateBadge(BuildContext context, Widget icon) {
+    if (!context.watch<UpdateProvider>().hasUpdate) return icon;
+    return Badge(
+      backgroundColor: Theme.of(context).colorScheme.error,
+      smallSize: 7,
+      child: icon,
+    );
   }
 
   void _handleDestinationSelected(int index) {

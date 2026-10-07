@@ -1,7 +1,7 @@
 # RLPlayer
 
 > An Android-first player & library manager for doujin voice works / ASMR. Design and protocol align with [kikoeru](https://github.com/kikoeru-project) / [kikoflu](https://github.com/kikoeru-project/kikoflu), while this project is an independent, fully-featured product built on a "local-first + account-sync" philosophy.
-> Current version **v1.6.6** (versionCode 36).
+> Current version **v1.7.2** (versionCode 59).
 > 中文版: [README.md](README.md)
 
 ## Feature overview

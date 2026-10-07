@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:just_audio/just_audio.dart' show LoopMode, PlayerState;
 
+import '../services/screen_awake_service.dart';
 import '../services/floating_lyric_service.dart';
 import '../widgets/player/lyric_view.dart';
 
@@ -30,10 +31,12 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
       handler.player.playerStateStream.listen((state) {
         _currentTrack = handler.currentTrack;
         _isPlaying = state.playing;
+        _syncScreenAwake();
         notifyListeners();
       }),
       handler.player.currentIndexStream.listen((_) {
         _currentTrack = handler.currentTrack;
+        _syncScreenAwake();
         notifyListeners();
       }),
     ]);
@@ -49,6 +52,14 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
     }));
   }
 
+  /// 常亮联动（T-A07）：`开关开 且 有曲目` 才保持常亮。
+  ///
+  /// 故意**不看是否在播**——暂停时人往往还在盯屏幕选下一句，按 isPlaying
+  /// 收掉会变成"一暂停屏幕就黑"。与 KikoFlu 的 `keepAwake && hasTrack` 同口径。
+  void _syncScreenAwake() {
+    unawaited(ScreenAwakeService.sync(hasTrack: _currentTrack != null));
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     switch (state) {
@@ -57,8 +68,12 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
       case AppLifecycleState.hidden:
       case AppLifecycleState.detached:
         unawaited(handler.flushSession());
+        // 常亮必须在前后台切换时收掉：它的条件是"有曲目"而不是"在前台"，
+        // 不按 Home 退到后台就会一直点着屏幕（后台播完一整册 ASMR 就是
+        // 几十分钟的亮屏）。这里直接下发 false，等 resumed 再按条件恢复。
+        unawaited(ScreenAwakeService.release());
       case AppLifecycleState.resumed:
-        break;
+        _syncScreenAwake();
     }
   }
 
@@ -212,8 +227,11 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// 时长模式：[minutes] 分钟后淡出停止。
   void setSleepTimerMinutes(int minutes) {
     _sleepTimer?.cancel();
-    _sleepAt = DateTime.now().add(Duration(minutes: minutes));
-    _sleepTimer = Timer(Duration(minutes: minutes), _onSleepTimeout);
+    final now = DateTime.now();
+    _sleepRunningAt = now;
+    _sleepDuration = Duration(minutes: minutes);
+    _sleepAt = now.add(_sleepDuration!);
+    _sleepTimer = Timer(_sleepDuration!, _onSleepTimeout);
     notifyListeners();
   }
 
@@ -226,8 +244,10 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (!target.isAfter(DateTime.now())) {
       target = target.add(const Duration(days: 1)); // 已过时刻 → 明天。
     }
+    _sleepRunningAt = DateTime.now();
+    _sleepDuration = target.difference(_sleepRunningAt!);
     _sleepAt = target;
-    _sleepTimer = Timer(target.difference(DateTime.now()), _onSleepTimeout);
+    _sleepTimer = Timer(_sleepDuration!, _onSleepTimeout);
     notifyListeners();
   }
 
@@ -235,7 +255,60 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
     _sleepTimer?.cancel();
     _sleepTimer = null;
     _sleepAt = null;
+    _sleepRunningAt = null;
+    _sleepDuration = null;
+    // 「播完当前曲」也要能一键取消，否则用户只能等它自己生效。
+    handler.stopAfterCurrent = false;
     notifyListeners();
+  }
+
+  /// 定时起点与时长：用于「剩余倒计时」与「+5/+10 延长」。
+  ///
+  /// 只存 `_sleepAt` 算不出剩余——指定时刻模式下剩余是"到那个钟点"，
+  /// 而不是"还剩多久"，延长更没基准。所以设定时同时记下这两项。
+  DateTime? _sleepRunningAt;
+  Duration? _sleepDuration;
+
+  DateTime? get sleepRunningAt => _sleepRunningAt;
+  Duration? get sleepDuration => _sleepDuration;
+
+  /// 剩余时间（倒计时显示用）。未设定时返回 null。
+  Duration? get sleepRemaining {
+    final at = _sleepAt;
+    if (at == null) return null;
+    final left = at.difference(DateTime.now());
+    return left.isNegative ? Duration.zero : left;
+  }
+
+  /// 是否设了「播完当前曲再停」。
+  bool get sleepAfterCurrentTrack => handler.stopAfterCurrent;
+
+  /// 播完当前曲再停（T-A03）：不计时，走内核的 completed 分支。
+  void setSleepAfterCurrentTrack() {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepAt = null;
+    _sleepRunningAt = null;
+    _sleepDuration = null;
+    handler.stopAfterCurrent = true;
+    notifyListeners();
+  }
+
+  /// 在当前定时的剩余基础上再延长 [minutes] 分钟。
+  ///
+  /// 没有定时在跑时不退化成"设一个 N 分钟定时"——那是另一件事，
+  /// 点"+10 分钟"的人以为自己在延长，实际可能凭空起了个定时。
+  bool extendSleepTimer(int minutes) {
+    final timer = _sleepTimer;
+    final at = _sleepAt;
+    if (timer == null || at == null) return false;
+    timer.cancel();
+    final newAt = at.add(Duration(minutes: minutes));
+    _sleepAt = newAt;
+    _sleepDuration = (_sleepDuration ?? Duration.zero) + Duration(minutes: minutes);
+    _sleepTimer = Timer(newAt.difference(DateTime.now()), _onSleepTimeout);
+    notifyListeners();
+    return true;
   }
 
   /// 到点淡出停止（PRD 验收：睡眠定时到点淡出停止播放）。

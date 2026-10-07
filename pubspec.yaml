@@ -54,6 +54,8 @@ dependencies:
   # 字幕库导入压缩包（T-H10）。lock 已因传递依赖解析到 4.3.0，
   # 提到直接依赖避免上游换版本时解压 API 被动变更。
   archive: ^4.3.0
+  # 播放时屏幕常亮（T-A07）
+  wakelock_plus: ^1.2.8
   # just_audio_media_kit_orig: ^2.1.0
 
 dev_dependencies:

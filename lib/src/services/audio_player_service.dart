@@ -178,12 +178,26 @@ class AudioPlayerHandler extends BaseAudioHandler {
     await _player.setLoopMode(LoopMode.off);
   }
 
+  /// 「播完当前曲再停」（T-A03）。优先级高于循环模式：用户设了它就意味着
+  /// 这一首之后不要再连播，否则睡眠定时等于没起作用。
+  bool _stopAfterCurrent = false;
+  bool get stopAfterCurrent => _stopAfterCurrent;
+  set stopAfterCurrent(bool value) => _stopAfterCurrent = value;
+
   void _onTrackCompleted() {
     if (_handlingTrackCompletion) return;
     if (_queue.isEmpty) return;
     _handlingTrackCompletion = true;
     unawaited(() async {
       try {
+        if (_stopAfterCurrent) {
+          _stopAfterCurrent = false;
+          // 停在当前曲末尾并作废会话：下次冷启动不该被恢复成"还在播"。
+          _sessionCompleted = true;
+          await _player.pause();
+          await _sessionStore.clear();
+          return;
+        }
         switch (_loopMode) {
           case LoopMode.one:
             await _loadIndex(_currentIndex, autoPlay: true);

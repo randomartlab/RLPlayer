@@ -155,6 +155,17 @@ class SettingsScreen extends StatelessWidget {
               ),
               ListTile(
                 leading: _LeadingIcon(
+                    icon: Icons.brightness_high_outlined, context: context),
+                title: const Text('播放时屏幕常亮'),
+                subtitle: const Text('有曲目在播就不熄屏（暂停也算）；'
+                    '关则由系统超时熄屏，后台继续播放不受影响'),
+                trailing: Switch(
+                  value: prefs.keepScreenAwake,
+                  onChanged: prefs.setKeepScreenAwake,
+                ),
+              ),
+              ListTile(
+                leading: _LeadingIcon(
                     icon: Icons.auto_awesome_outlined, context: context),
                 title: const Text('翻译后自动存入字幕库'),
                 subtitle: const Text(

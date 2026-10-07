@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -238,33 +240,44 @@ class _SleepTimerSheet extends StatelessWidget {
                   .textTheme
                   .titleMedium
                   ?.copyWith(fontWeight: FontWeight.w500)),
-          if (sleepAt != null) ...[
-            const SizedBox(height: UiSpacing.small),
-            Container(
-              padding: const EdgeInsets.all(UiSpacing.medium),
-              decoration: BoxDecoration(
-                color: scheme.primaryContainer,
-                borderRadius: BorderRadius.circular(UiRadii.control),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.bedtime, color: scheme.onPrimaryContainer),
-                  const SizedBox(width: UiSpacing.small),
-                  Expanded(
-                    child: Text(
-                      '已设置：${sleepAt.hour.toString().padLeft(2, '0')}:${sleepAt.minute.toString().padLeft(2, '0')} 停止播放',
-                      style:
-                          TextStyle(color: scheme.onPrimaryContainer),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => audio.cancelSleepTimer(),
-                    child: const Text('取消定时'),
-                  ),
-                ],
-              ),
+          if (audio.sleepAfterCurrentTrack)
+            _SleepActiveBanner(
+              icon: Icons.playlist_play,
+              children: const [
+                Text('将在播完当前曲后停止', style: TextStyle(fontSize: 13)),
+              ],
+              onCancel: audio.cancelSleepTimer,
             ),
-          ],
+          if (sleepAt != null)
+            _SleepActiveBanner(
+              icon: Icons.bedtime,
+              children: [
+                Flexible(
+                  child: Text('已设置 ${_hhmm(sleepAt)} 停止播放',
+                      style: const TextStyle(fontSize: 13),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis),
+                ),
+                const Text(' · ', style: TextStyle(fontSize: 13)),
+                _SleepCountdown(audio: audio),
+              ],
+              actions: [
+                // +5/+10 在定时没在跑时是无效的（没有基准可延长），
+                // 所以直接禁用而不是悄悄新起一个定时。
+                TextButton(
+                  onPressed: () => _extend(context, audio, 5),
+                  child: const Text('+5 分'),
+                ),
+                TextButton(
+                  onPressed: () => _extend(context, audio, 10),
+                  child: const Text('+10 分'),
+                ),
+                TextButton(
+                  onPressed: audio.cancelSleepTimer,
+                  child: const Text('取消'),
+                ),
+              ],
+            ),
           const SizedBox(height: UiSpacing.medium),
           Text('按时长', style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
           const SizedBox(height: UiSpacing.xSmall),
@@ -272,6 +285,16 @@ class _SleepTimerSheet extends StatelessWidget {
             spacing: UiSpacing.small,
             runSpacing: UiSpacing.small,
             children: [
+              // 「播完当前曲」放最前：ASMR 单册数小时，"我不想设闹钟，
+              // 听完这册就停"比"30 分钟后停"更常用。
+              ActionChip(
+                avatar: const Icon(Icons.playlist_play, size: 16),
+                label: const Text('播完当前曲'),
+                onPressed: () {
+                  audio.setSleepAfterCurrentTrack();
+                  Navigator.of(context).pop();
+                },
+              ),
               for (final (minutes, label) in _presets)
                 ActionChip(
                   label: Text(label),
@@ -302,5 +325,123 @@ class _SleepTimerSheet extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// 24 小时制 `HH:mm`。
+String _hhmm(DateTime t) =>
+    '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+/// 剩余时长：`42 分`／`1 时 08 分`（大字体下不撑破横幅）。
+String _remainingLabel(Duration left) {
+  if (left.inSeconds <= 0) return '即将停止';
+  final hours = left.inHours;
+  if (hours == 0) {
+    final minutes = left.inMinutes;
+    return minutes == 0 ? '${left.inSeconds} 秒' : '$minutes 分';
+  }
+  return '$hours 时 ${left.inMinutes % 60} 分';
+}
+
+void _extend(
+    BuildContext context, AudioPlayerProvider audio, int minutes) {
+  if (!audio.extendSleepTimer(minutes)) return;
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+        content: Text('定时已延长 $minutes 分钟'),
+        duration: const Duration(seconds: 2)));
+}
+
+/// 定时生效中的横幅（图标 + 文案 + 可选按钮组）。
+class _SleepActiveBanner extends StatelessWidget {
+  const _SleepActiveBanner({
+    required this.icon,
+    required this.children,
+    this.actions = const [],
+    this.onCancel,
+  });
+
+  final IconData icon;
+  final List<Widget> children;
+  final List<Widget> actions;
+  final VoidCallback? onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: UiSpacing.small),
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+            horizontal: UiSpacing.medium, vertical: UiSpacing.small),
+        decoration: BoxDecoration(
+          color: scheme.primaryContainer,
+          borderRadius: BorderRadius.circular(UiRadii.control),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 18, color: scheme.onPrimaryContainer),
+                const SizedBox(width: UiSpacing.small),
+                ...children,
+                if (actions.isEmpty && onCancel != null)
+                  Expanded(
+                    child: TextButton(
+                      onPressed: onCancel,
+                      child: const Text('取消'),
+                    ),
+                  ),
+              ],
+            ),
+            if (actions.isNotEmpty)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: actions,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 剩余时间倒计时（每秒刷一次；只重建这一小块，不重建整个 Sheet）。
+class _SleepCountdown extends StatefulWidget {
+  const _SleepCountdown({required this.audio});
+
+  final AudioPlayerProvider audio;
+
+  @override
+  State<_SleepCountdown> createState() => _SleepCountdownState();
+}
+
+class _SleepCountdownState extends State<_SleepCountdown> {
+  Timer? _ticker;
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final left = widget.audio.sleepRemaining;
+    if (left == null) return const SizedBox.shrink();
+    return Text('剩 ${_remainingLabel(left)}',
+        style: const TextStyle(fontSize: 13),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis);
   }
 }

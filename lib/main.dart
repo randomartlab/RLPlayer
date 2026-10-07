@@ -27,6 +27,7 @@ import 'src/widgets/meta_warmer.dart';
 import 'src/widgets/mini_player_visibility.dart';
 import 'src/services/audio_player_service.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
+import 'src/services/screen_awake_service.dart';
 import 'src/services/download_service.dart';
 import 'src/services/history_service.dart';
 import 'src/services/net_meta_service.dart';
@@ -50,6 +51,10 @@ Future<void> main() async {
   // 实测 MuMu ARM64：音频实际在播（AudioTrack 已建），但平台位置事件不回调
   // → positionStream 冻结；已用 createPositionStream 本地外推修复（见 AudioPlayerProvider）。
   // media_kit 后端在该环境卡 idle，仅留 fork 备用（不启用）。
+
+  // 常亮偏好要在播放内核建立前恢复（T-A07）：晚一步的话，首帧的 sync 会按
+  // 默认值「关」下发，表现成「设置里开着，刚进 App 时屏幕不常亮」。
+  await ScreenAwakeService.load();
 
   // 播放内核：audio_service 后台服务 + just_audio（KikoFlu 播放组合沿用）。
   // 初始化失败时降级为无后台通知栏模式，保证 App 正常启动（防启动卡 splash）。

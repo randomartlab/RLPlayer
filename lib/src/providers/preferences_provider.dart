@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import '../services/screen_awake_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 偏好设置（PRD §5.10 偏好页分组，M11 元数据源控制）。
@@ -73,6 +74,19 @@ class PreferencesProvider extends ChangeNotifier {
     _subtitleDefault = v;
     notifyListeners();
     (await SharedPreferences.getInstance()).setBool(_subtitleDefaultKey, v);
+  }
+
+  /// 播放时屏幕常亮（T-A07）。
+  ///
+  /// getter 直接转发 [ScreenAwakeService.enabled]，本类不再存一份：
+  /// 两处各存就会出现「设置页显示开着、内核以为关着」的漂移，
+  /// 而这类不一致只能靠装机才能发现。
+  bool get keepScreenAwake => ScreenAwakeService.enabled;
+
+  Future<void> setKeepScreenAwake(bool v) async {
+    _changedLocally = true;
+    await ScreenAwakeService.setEnabled(v);
+    notifyListeners();
   }
 
   Future<void> setAutoSaveTranslation(bool v) async {

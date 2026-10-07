@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/audio_track.dart';
 import '../utils/ui_tokens.dart';
+import 'responsive_sheet.dart';
 import 'work_status_bar.dart';
 
 /// 播放中一键标记五态 + 评分（T-A11），也从卡片长按进入（T-E01）。
@@ -22,12 +23,12 @@ Future<void> showWorkStatusSheet(
   if (rjCode == null || rjCode.isEmpty) {
     return _unavailable(context);
   }
-  return showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
-    builder: (sheetContext) => SafeArea(
-      child: Padding(
+  // 容器走响应式策略（T-D08）：这个 sheet 内容比一般弹窗高（五态 + 评分 +
+  // 喜欢 + 清除），横屏用底部抽屉会盖住大半屏，是最该换 Dialog 的一处。
+  return showResponsiveSheet<void>(
+    context,
+    dialogTitle: '标记与评分',
+    builder: (sheetContext) => Padding(
         padding: const EdgeInsets.fromLTRB(
             UiSpacing.large, 0, UiSpacing.large, UiSpacing.large),
         child: Column(
@@ -52,7 +53,6 @@ Future<void> showWorkStatusSheet(
           ],
         ),
       ),
-    ),
   );
 }
 
@@ -62,20 +62,16 @@ Future<void> showWorkStatusSheetForTrack(
     showWorkStatusSheet(context,
         rjCode: track?.rjCode, workTitle: track?.artist);
 
+/// 未识别作品：给一屏解释，而不是一个点了必失败的按钮。
 Future<void> _unavailable(BuildContext context) {
-  return showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    builder: (context) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(UiSpacing.xLarge),
-        child: Text(
-          '这个作品还没识别出 RJ 号，暂时无法标记进度与评分。\n'
-          '在作品详情页手动补录 RJ 号后即可标记。',
-          style: UiTextStyles.supporting.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant),
-        ),
-      ),
+  return showResponsiveSheet<void>(
+    context,
+    dialogTitle: '无法标记',
+    builder: (context) => Text(
+      '这个作品还没识别出 RJ 号，暂时无法标记进度与评分。\n'
+      '在作品详情页手动补录 RJ 号后即可标记。',
+      style: UiTextStyles.supporting
+          .copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
     ),
   );
 }

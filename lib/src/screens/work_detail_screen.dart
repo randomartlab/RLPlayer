@@ -25,6 +25,7 @@ import '../widgets/translation_toggle_button.dart';
 import 'image_preview_screen.dart';
 import 'video_preview_screen.dart';
 import 'subtitle_preview_screen.dart';
+import '../widgets/copyable_text.dart';
 import '../widgets/enhanced_work_card.dart';
 import '../widgets/file_tree_view.dart';
 import 'audio_player_screen.dart';
@@ -489,7 +490,7 @@ class _WorkDetailScreenState extends State<WorkDetailScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(work.rjCode ?? '本地作品'),
+        title: CopyableText(work.rjCode ?? '本地作品', selectable: false, style: Theme.of(context).textTheme.titleLarge),
         actions: [
           IconButton(
             icon: const Icon(Icons.play_circle_outline),

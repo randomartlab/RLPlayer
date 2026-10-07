@@ -12,6 +12,7 @@ import '../providers/online_provider.dart';
 import '../utils/cover_loading.dart';
 import '../utils/paged_request_gate.dart';
 import '../utils/ui_tokens.dart';
+import '../widgets/responsive_sheet.dart';
 import 'online_work_detail_screen.dart';
 
 /// 在线封面墙（M12，布局复用中卡网格规格，UI 规范 §5.8）。
@@ -222,6 +223,7 @@ class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
 
     return Column(
       children: [
+        _offlineBanner(context, online),
         // 分类 chips（用户清单 #2：全部/全年龄/R18/带字幕）。
         Padding(
           padding: const EdgeInsets.fromLTRB(
@@ -324,6 +326,19 @@ class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
         ),
         Expanded(child: _buildBody(context, online)),
       ],
+    );
+  }
+
+  /// 离线/请求失败横幅（T-D05）。
+  ///
+  /// 判据用"有错误**且**列表非空"：列表为空时的错误页已经 full-screen 说了
+  /// 同一件事，再来一条横幅就是重复噪音。
+  Widget _offlineBanner(BuildContext context, OnlineProvider online) {
+    final failed = online.error != null && online.works.isNotEmpty;
+    return OfflineBanner(
+      offline: failed,
+      message: '网络请求失败，显示的是上次加载的内容',
+      onRetry: failed ? () => unawaited(online.refresh()) : null,
     );
   }
 

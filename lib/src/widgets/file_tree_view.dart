@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/work.dart';
 import '../services/scan_rules.dart';
+import 'copyable_text.dart';
 import '../utils/ui_tokens.dart';
 
 /// 可折叠文件树（PRD §5.5 ⑩ / UI 规范 §5.2）。
@@ -188,8 +189,11 @@ class _DirectoryRow extends StatelessWidget {
             ),
             const SizedBox(width: UiSpacing.medium),
             Expanded(
-              child: Text(
+              // 长按复制文件名（T-D07）：文件名常要贴到翻译/搜索里。
+              child: CopyableText(
                 displayName?.call(node.name) ?? node.name,
+                copyValue: node.name,
+                selectable: false,
                 style: Theme.of(context).textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w500,
                     fontSize: 20,

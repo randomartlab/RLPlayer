@@ -7,6 +7,7 @@ import '../providers/mirror_provider.dart';
 import 'package:provider/provider.dart';
 import '../utils/cover_loading.dart';
 import '../utils/ui_tokens.dart';
+import '../utils/interaction.dart';
 import 'work_status_sheet.dart';
 
 /// 作品卡片三变体（KikoFlu `enhanced_work_card.dart` 移植 + 本地化改造，
@@ -29,6 +30,16 @@ class WorkCardVariant {
 }
 
 enum WorkCardSize { compact, medium, list }
+
+/// 按作品号复用的长按防抖（T-D09）。
+///
+/// 卡片是 StatelessWidget 且封面墙每帧重建，guard 不能挂在实例上；
+/// 用全局 Map 又要防泄漏 —— 键是作品号，数量与库容量同阶（数百），
+/// 一个 OpeningGuard 几十字节，可接受。
+final Map<String, OpeningGuard> _longPressGuards = {};
+
+OpeningGuard _longPressGuard(String key) =>
+    _longPressGuards.putIfAbsent(key, OpeningGuard.new);
 
 class EnhancedWorkCard extends StatelessWidget {
   const EnhancedWorkCard({
@@ -54,9 +65,15 @@ class EnhancedWorkCard extends StatelessWidget {
     // 长按快速标记（T-E01）：默认行为放在卡片内部而不是逐个调用点传参。
     // 封面墙的卡散在 works/my/search 五处列表里，逐处传必漏（紧凑卡就是这么
     // 漏掉 onLongPress 的）；放这里所有作品卡一次生效。
+    // 防抖（T-D09）：长按连点会把同一个 sheet 开两层，现象是"弹出又立刻
+    // 消失"且第二层关不掉 —— 这不是性能问题，是可见故障，所以默认行为
+    // 自带 guard（每个卡片一个实例，挂在 State 无关的局部静态里不行，
+    // 因此用 Map 按作品号复用）。
     final effectiveLongPress = onLongPress ??
-        () => showWorkStatusSheet(context,
-            rjCode: work.rjCode, workTitle: work.title);
+        () => _longPressGuard(work.rjCode ?? work.title).run(
+              () => showWorkStatusSheet(context,
+                  rjCode: work.rjCode, workTitle: work.title),
+            );
 
     return switch (size) {
       WorkCardSize.compact => _CompactCard(

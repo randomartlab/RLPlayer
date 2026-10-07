@@ -17,6 +17,7 @@ import '../services/subtitle_matcher.dart';
 import '../utils/cover_loading.dart';
 import '../utils/ui_tokens.dart';
 import '../widgets/comment_section.dart';
+import '../widgets/copyable_text.dart';
 import '../widgets/translation_toggle_button.dart';
 import '../widgets/work_status_bar.dart';
 import 'audio_player_screen.dart';
@@ -387,7 +388,7 @@ class _OnlineWorkDetailScreenState extends State<OnlineWorkDetailScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(work.rjCode),
+        title: CopyableText(work.rjCode, selectable: false, style: Theme.of(context).textTheme.titleLarge),
         actions: [
           // 账号收藏已在下方操作条（想听=账号书签，2026-09-03 服务器无
           // /api/favourites，收藏统一为 review marked）。

@@ -319,6 +319,61 @@ class SettingsScreen extends StatelessWidget {
                 trailing: Text(
                     '${(uiSettings.uiFontScale * 100).toInt()}%'),
               ),
+              // 玻璃导航开关接线（V-C03）：机制在 provider 里早就齐了
+              // （setNavStyle/setGlassIntensity/setGlassBlurMode + 底栏已实现
+              // 液态玻璃渲染），但设置页一直没有入口，用户永远停在经典样式。
+              ListTile(
+                leading: _LeadingIcon(
+                    icon: Icons.navigation_outlined, context: context),
+                title: const Text('底部导航样式'),
+                subtitle: const Text('经典 58dp / 液态玻璃胶囊 78dp'),
+                trailing: SegmentedButton<NavStyle>(
+                  segments: const [
+                    ButtonSegment(
+                        value: NavStyle.classic, label: Text('经典')),
+                    ButtonSegment(
+                        value: NavStyle.liquidGlass, label: Text('玻璃')),
+                  ],
+                  selected: {uiSettings.navStyle},
+                  showSelectedIcon: false,
+                  onSelectionChanged: (s) => uiSettings.setNavStyle(s.first),
+                ),
+              ),
+              if (uiSettings.useLiquidGlass)
+                ListTile(
+                  leading: _LeadingIcon(
+                      icon: Icons.blur_on_outlined, context: context),
+                  title: const Text('玻璃强度'),
+                  subtitle: Slider(
+                    value: uiSettings.glassIntensity,
+                    min: 0.0,
+                    max: 1.0,
+                    divisions: 10,
+                    label:
+                        '${(uiSettings.glassIntensity * 100).toInt()}%',
+                    onChanged: uiSettings.setGlassIntensity,
+                  ),
+                  trailing: Text(
+                      '${(uiSettings.glassIntensity * 100).toInt()}%'),
+                ),
+              if (uiSettings.useLiquidGlass)
+                ListTile(
+                  leading: _LeadingIcon(
+                      icon: Icons.water_outlined, context: context),
+                  title: const Text('模糊模式'),
+                  trailing: SegmentedButton<GlassBlurMode>(
+                    segments: const [
+                      ButtonSegment(
+                          value: GlassBlurMode.clear, label: Text('清晰')),
+                      ButtonSegment(
+                          value: GlassBlurMode.hazy, label: Text('朦胧')),
+                    ],
+                    selected: {uiSettings.glassBlurMode},
+                    showSelectedIcon: false,
+                    onSelectionChanged: (s) =>
+                        uiSettings.setGlassBlurMode(s.first),
+                  ),
+                ),
               ListTile(
                 leading: _LeadingIcon(
                     icon: Icons.lyrics_outlined, context: context),

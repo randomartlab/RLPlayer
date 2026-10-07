@@ -359,7 +359,14 @@ class _LyricViewState extends State<LyricView> {
                     ? style.fullActiveFontSize * fontScale
                     : style.fullInactiveFontSize * fontScale,
                 fontWeight: isActive ? FontWeight.bold : FontWeight.w400,
-                color: isActive ? scheme.primary : scheme.onSurfaceVariant,
+                // 已过行再压暗一档（V-E03，对齐 kikoflu 的 alpha 0.5）：
+                // 光靠字号差在长册里不够分辨"读到哪儿了"，而 ASMR 单册
+                // 上千行，滚动位置感全靠这一层。未播的行保持原色。
+                color: isActive
+                    ? scheme.primary
+                    : (index < controller.activeIndex
+                        ? scheme.onSurfaceVariant.withValues(alpha: 0.5)
+                        : scheme.onSurfaceVariant),
                 height: style.fullLineHeight,
               ),
             ),

@@ -525,8 +525,12 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
         SliderTheme(
           data: SliderTheme.of(context).copyWith(
             trackHeight: 4,
+            // 圆角轨道（V-E05）+ inactive 收到 0.15：默认 track shape 两端是
+            // 方的，4dp 高的进度条上看得到硬边；0.24 的未播段偏灰脏。
+            trackShape: const RoundedRectSliderTrackShape(),
             activeTrackColor: scheme.primary,
-            inactiveTrackColor: scheme.onSurfaceVariant.withValues(alpha: 0.24),
+            inactiveTrackColor:
+                scheme.onSurfaceVariant.withValues(alpha: 0.15),
             thumbColor: scheme.primary,
             overlayColor: scheme.primary.withValues(alpha: 0.1),
           ),

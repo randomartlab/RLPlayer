@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../models/net_meta.dart';
+import '../models/subtitle_entry.dart';
 import '../models/work.dart';
 import '../services/history_service.dart';
 
@@ -16,7 +17,35 @@ class LocalLibraryDatabase {
   LocalLibraryDatabase._(this._db);
 
   static const String _dbName = 'kiko_local.db';
-  static const int _dbVersion = 12;
+  static const int _dbVersion = 13;
+
+  /// v13(2026-10-07) 字幕库索引表（T-H10）。
+  ///
+  /// `path` 作主键：条目身份就是它的绝对路径（改名/移动 = 旧行删 + 新行插）。
+  /// `work_key` / `match_key` 入表，按作品浏览与按音轨找字幕走列查询，
+  /// 不再依赖每次全库扫盘。三层匹配规则仍回 Dart 精判（SQL 表达不了
+  /// "字幕名去扩展 == 音轨完整名"这类判定），索引的价值在于先把候选集
+  /// 缩到同作品，不是取代规则。
+  static const String subtitleEntriesDdl = '''
+    CREATE TABLE IF NOT EXISTS subtitle_entries (
+      path TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      directory TEXT NOT NULL DEFAULT '',
+      relative_path TEXT NOT NULL DEFAULT '',
+      size_bytes INTEGER NOT NULL DEFAULT 0,
+      modified_at INTEGER NOT NULL DEFAULT 0,
+      source TEXT NOT NULL DEFAULT 'library',
+      extension TEXT NOT NULL DEFAULT '',
+      work_key TEXT,
+      match_key TEXT NOT NULL DEFAULT ''
+    )
+  ''';
+
+  static const List<String> subtitleEntriesIndexDdl = [
+    'CREATE INDEX IF NOT EXISTS idx_subtitle_work ON subtitle_entries(work_key)',
+    'CREATE INDEX IF NOT EXISTS idx_subtitle_match ON subtitle_entries(match_key)',
+    'CREATE INDEX IF NOT EXISTS idx_subtitle_source ON subtitle_entries(source)',
+  ];
 
   /// 全部迁移逻辑的单一来源（v1 之后每版增量；onCreate 与 onUpgrade 共用，
   /// 杜绝 schema 漂移——修复“全新安装缺列”致命 bug 2026-09-02）。
@@ -83,6 +112,14 @@ class LocalLibraryDatabase {
           'work_title TEXT, cover_path TEXT, sort_index INTEGER NOT NULL, '
           'FOREIGN KEY(playlist_id) REFERENCES playlists(id) '
           'ON DELETE CASCADE)');
+    }
+    if (oldVersion < 13) {
+      // v13(2026-10-07): 字幕库索引表（T-H10）。DDL 用常量，
+      // 与单测共用同一来源，避免"测试建表与生产建表长得不一样"。
+      await db.execute(subtitleEntriesDdl);
+      for (final index in subtitleEntriesIndexDdl) {
+        await db.execute(index);
+      }
     }
     if (oldVersion < 12) {
       // v12(2026-09-05): 视频文件作为可播放节点入库。
@@ -219,6 +256,27 @@ class LocalLibraryDatabase {
     return LocalLibraryDatabase._(db);
   }
 
+  /// 直接包一个已打开的库（单测用内存库，绕开 path_provider）。
+  static LocalLibraryDatabase fromDatabase(Database db) =>
+      LocalLibraryDatabase._(db);
+
+  /// 跑生产那份迁移（单测按 `from` 版本起跳，验证真实的
+  /// `subtitleEntriesDdl` 与索引语句，而不是测试里另抄一遍 SQL）。
+  ///
+  /// [withBaseTables] = true 模拟**全新安装**的 onCreate 路径（先建 v1 基础表
+  /// 再全量迁移）。v1 起点的迁移含 `ALTER TABLE works`，没有基础表会直接
+  /// 报 no such table——历史上 onCreate 与 onUpgrade 漂移过，产出过缺列的
+  /// 坏库（v7 自愈就是为它写的），所以这条路径要能被测试覆盖。
+  static Future<void> runMigrations(
+    Database db, {
+    required int from,
+    required int to,
+    bool withBaseTables = false,
+  }) async {
+    if (withBaseTables) await _createBaseTables(db);
+    await _migrate(db, from, to);
+  }
+
   /// 全量替换本地库（M2：重扫 = 重建；works/file_nodes 整体替换）。
   Future<void> replaceAll(List<ScannedWork> works) async {
     // 保留手动补录的 RJ（2026-09-02：replaceAll 删除重建会丢手动
@@ -307,6 +365,20 @@ class LocalLibraryDatabase {
       where: 'work_id = ?',
       whereArgs: [workId],
       orderBy: 'is_directory DESC, id ASC',
+    );
+    return rows.map(_nodeFromRow).toList();
+  }
+
+  /// 全部**已关联歌词/字幕**的音轨节点（字幕库的 sidecar 源，T-H10）。
+  ///
+  /// 一次查而不是逐作品 nodesOf：字幕库要的是全库视图，逐作品会把
+  /// N 次查询串成一次进页面的等待。
+  Future<List<FileNode>> queryNodesWithLyricOrSubtitle() async {
+    final rows = await _db.query(
+      'file_nodes',
+      where:
+          'is_directory = 0 AND (lyric_path IS NOT NULL OR subtitle_path IS NOT NULL)',
+      orderBy: 'id ASC',
     );
     return rows.map(_nodeFromRow).toList();
   }
@@ -715,6 +787,97 @@ class LocalLibraryDatabase {
             where: 'id = ?', whereArgs: [orderedItemIds[i]]);
       }
     });
+  }
+
+  // ---- 字幕库索引（T-H10 / v13）----
+  //
+  // 表里只存 `library` 源（中央库目录里的文件）。`sidecar`（音轨同目录字幕）
+  // 不写这张表：它本来就是 `file_nodes.lyric_path/subtitle_path` 的派生数据，
+  // 再存一份等于多一个会漂移的真相来源（重扫后两处不一致）。
+  // 合并发生在 Dart 层：查这张表 + 现算 sidecar，见 subtitle_library_service。
+
+  /// 整表替换为 [entries]（一次同步一个事务：清空后批量插）。
+  ///
+  /// 不做按前缀增量：字幕库条目是"一次扫盘得到的一整个集合"，
+  /// 全表替换在一个事务里没有中间态可见，比增量 diff 更不容易留下残行。
+  Future<void> replaceSubtitleEntries(List<SubtitleEntry> entries) async {
+    await _db.transaction((txn) async {
+      await txn.delete('subtitle_entries');
+      final batch = txn.batch();
+      for (final entry in entries) {
+        batch.insert('subtitle_entries', entry.toRow(),
+            conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
+  /// 增量落库：只插入/替换给定条目（导入后立刻可见，不必整表重扫）。
+  Future<void> upsertSubtitleEntries(List<SubtitleEntry> entries) async {
+    if (entries.isEmpty) return;
+    final batch = _db.batch();
+    for (final entry in entries) {
+      batch.insert('subtitle_entries', entry.toRow(),
+          conflictAlgorithm: ConflictAlgorithm.replace);
+    }
+    await batch.commit(noResult: true);
+  }
+
+  /// 按路径删行（改名/移动 = 删旧行 + 插新行）。
+  Future<void> deleteSubtitleEntriesAt(List<String> paths) async {
+    if (paths.isEmpty) return;
+    await _db.delete(
+        'subtitle_entries',
+        where: 'path IN (${List.filled(paths.length, '?').join(',')})',
+        whereArgs: paths);
+  }
+
+  /// 查中央库条目：可按作品号、子目录（层级浏览一层）、关键词过滤。
+  ///
+  /// [folder] 传相对库根的一层目录名（'' = 库根直属，null = 不限）。
+  /// 层级浏览按 `directory` 精确匹配，不做前缀 LIKE——前缀会把孙子目录
+  /// 的内容混进当前层。
+  Future<List<SubtitleEntry>> querySubtitleEntries({
+    String? workKey,
+    String? folder,
+    String? keyword,
+  }) async {
+    final where = <String>[];
+    final args = <Object?>[];
+    if (workKey != null) {
+      where.add('work_key = ?');
+      args.add(workKey);
+    }
+    if (folder != null) {
+      where.add('directory = ?');
+      args.add(folder);
+    }
+    if (keyword != null && keyword.trim().isNotEmpty) {
+      where.add('(name LIKE ? OR relative_path LIKE ?)');
+      final like = '%${keyword.trim()}%';
+      args.addAll([like, like]);
+    }
+    final rows = await _db.query('subtitle_entries',
+        where: where.isEmpty ? null : where.join(' AND '),
+        whereArgs: args.isEmpty ? null : args,
+        orderBy: 'relative_path ASC, name ASC');
+    return rows.map(SubtitleEntry.fromRow).toList();
+  }
+
+  /// 按匹配基础名取候选（T-B06：给一条音轨找它的字幕）。
+  Future<List<SubtitleEntry>> querySubtitleEntriesByMatchKey(
+      String matchKey) async {
+    if (matchKey.isEmpty) return const [];
+    final rows = await _db.query('subtitle_entries',
+        where: 'match_key = ?', whereArgs: [matchKey]);
+    return rows.map(SubtitleEntry.fromRow).toList();
+  }
+
+  Future<({int count, int bytes})> subtitleLibraryStats() async {
+    final row = await _db
+        .rawQuery('SELECT COUNT(*) AS c, COALESCE(SUM(size_bytes),0) AS b FROM subtitle_entries');
+    final first = row.first;
+    return (count: (first['c'] as int?) ?? 0, bytes: (first['b'] as int?) ?? 0);
   }
 
   Future<void> close() => _db.close();

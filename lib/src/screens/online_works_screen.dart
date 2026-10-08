@@ -225,6 +225,22 @@ class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
       children: [
         _offlineBanner(context, online),
         // 分类 chips（用户清单 #2：全部/全年龄/R18/带字幕）。
+        // 列表模式（T-D02）：全部 / 热门 / 推荐。
+        // 推荐在游客态置灰而不是隐藏：隐藏会让人以为功能不存在，
+        // 置灰 + 说明才告诉他"登录就有"。
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+              UiSpacing.medium, UiSpacing.xSmall, UiSpacing.medium, 0),
+          child: Row(
+            children: [
+              for (final mode in OnlineListMode.values)
+                Padding(
+                  padding: const EdgeInsets.only(right: UiSpacing.small),
+                  child: _ModeChip(mode: mode, online: online),
+                ),
+            ],
+          ),
+        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(
               UiSpacing.medium, UiSpacing.xSmall, UiSpacing.medium, 0),
@@ -244,7 +260,11 @@ class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
                     child: FilterChip(
                       label: Text(label),
                       selected: online.category == value,
-                      onSelected: (_) => online.setCategory(value),
+                      // 热门模式下服务端忽略这些筛选参数，禁用而不是让
+                      // 用户改了看到同一批结果。
+                      onSelected: online.modeSupportsFilters
+                          ? (_) => unawaited(online.setCategory(value))
+                          : null,
                       visualDensity: VisualDensity.compact,
                     ),
                   ),
@@ -292,7 +312,10 @@ class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
                           child: FilterChip(
                             label: Text(label),
                             selected: online.order == value,
-                            onSelected: (_) => online.setOrder(value),
+                            // 热门模式忽略 order（实测），一并禁用。
+                            onSelected: online.modeSupportsFilters
+                                ? (_) => unawaited(online.setOrder(value))
+                                : null,
                             visualDensity: VisualDensity.compact,
                           ),
                         ),
@@ -834,6 +857,46 @@ class _ViewModeIcon extends StatelessWidget {
 
 /// 列表底部加载态（兜底按钮 + 自动触发说明，2026-09-03：
 /// 防止滚动监听失效导致下拉不继续加载）。
+/// 列表模式 chip（T-D02）：全部 / 热门 / 推荐。
+///
+/// 不可用的模式置灰，点它给一句解释（"登录后可见"），不做成"点了没反应"
+/// —— 那是最难判断是 bug 还是设计的交互。
+class _ModeChip extends StatelessWidget {
+  const _ModeChip({required this.mode, required this.online});
+
+  final OnlineListMode mode;
+  final OnlineProvider online;
+
+  @override
+  Widget build(BuildContext context) {
+    final available = mode.availableFor(context.watch<MirrorProvider>().hasAnyLogin);
+    return FilterChip(
+      // 不可用时走弱化配色：FilterChip 没有 disabled 态（onSelected 仍要给，
+      // 否则点了连解释都没有），所以用 label 颜色 + 不显示勾选表达"现在不能用"。
+      label: Text(mode.label,
+          style: TextStyle(
+            fontSize: 12,
+            color: available ? null : Theme.of(context).disabledColor,
+          )),
+      showCheckmark: available && online.mode == mode,
+      selected: online.mode == mode,
+      visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      onSelected: (_) {
+        if (!available) {
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(const SnackBar(
+                content: Text('「推荐」需要登录后才有效果，请先在设置里登录'),
+                duration: Duration(seconds: 3)));
+          return;
+        }
+        unawaited(online.setMode(mode));
+      },
+    );
+  }
+}
+
 /// 分页条（T-E06 页码跳转 + T-E07 每页条数）。
 ///
 /// 只在 totalPages > 1 时才被挂进列表（itemCount 那侧已判过），

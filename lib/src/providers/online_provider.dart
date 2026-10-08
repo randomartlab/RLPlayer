@@ -7,6 +7,23 @@ import '../providers/mirror_provider.dart';
 import '../utils/paged_request_gate.dart';
 import '../utils/paging.dart';
 
+/// 在线列表的数据口径（T-D02）。
+///
+/// 对齐 KikoFlu 的 `DisplayMode.all / popular / recommended`，但只落地前两个：
+/// recommended 端点实测游客 401，未登录时点进去只能是一片空白。UI 侧把
+/// 第三个入口置灰并说明原因，而不是让它加载出一个空列表。
+enum OnlineListMode {
+  all('全部'),
+  popular('热门'),
+  recommended('推荐');
+
+  const OnlineListMode(this.label);
+  final String label;
+
+  /// 游客能不能用（决定 UI 是否置灰）。
+  bool availableFor(bool signedIn) => this != recommended || signedIn;
+}
+
 /// 详情缓存条目（带取得时间，用于 TTL）。
 class _CachedDetail {
   _CachedDetail(this.work, this.fetchedAt);
@@ -38,6 +55,26 @@ class OnlineProvider extends ChangeNotifier {
   int get totalPages => _totalPages;
   bool _loading = false;
   String? _error;
+
+  OnlineListMode _mode = OnlineListMode.all;
+  OnlineListMode get mode => _mode;
+
+  /// 当前模式能不能用排序与分类筛选（T-D02）。
+  ///
+  /// 热门端点实测忽略 order/sort 与 subtitle 参数：不禁用的话，用户改了排序
+  /// 看到的还是同一批结果，只会当成 bug。
+  bool get modeSupportsFilters => _mode == OnlineListMode.all;
+
+  /// 切列表模式：必须回第 1 页并作废在途请求。
+  ///
+  /// 不复用旧页号是因为 _totalPages 还是上一个模式的值（热门池只到 100 条），
+  /// 拿它去夹新模式的页号会得到一个两不管的页。
+  Future<void> setMode(OnlineListMode next) async {
+    if (_mode == next) return;
+    _mode = next;
+    notifyListeners(); // 先重绘 chips 的禁用态，再发请求。
+    await refresh();
+  }
 
   /// 排序（PRD §5.12：发行日 / 评分 / 销量 / 价格）。
   String _order = 'release';
@@ -165,17 +202,22 @@ class OnlineProvider extends ChangeNotifier {
     notifyListeners();
     try {
       await _restorePageSize();
-      final result = await mirror.api.getWorksFiltered(
-        page: target,
-        pageSize: _pageSize,
-        order: _order,
-        nsfw: switch (_category) {
-          1 => 0,
-          2 => 1,
-          _ => null,
-        },
-        subtitle: _category == 3 ? 1 : null,
-      );
+      // 热门模式：服务端忽略 order/subtitle（实测），所以这里不传，
+      // 避免"改了排序却看到同一批结果"——UI 侧同步禁用这两个 chips。
+      final result = _mode == OnlineListMode.popular
+          ? await mirror.api.getPopularWorks(
+              page: target, pageSize: _pageSize)
+          : await mirror.api.getWorksFiltered(
+              page: target,
+              pageSize: _pageSize,
+              order: _order,
+              nsfw: switch (_category) {
+                1 => 0,
+                2 => 1,
+                _ => null,
+              },
+              subtitle: _category == 3 ? 1 : null,
+            );
       // 陈旧响应闸门：条件已变（或已刷新）→ 丢弃，不写进列表。
       if (!_gate.isCurrent(token)) {
         debugPrint('[Online] 丢弃陈旧结果 第${result.currentPage}页'

@@ -645,6 +645,54 @@ class KikoeruApiService {
     return streamUrl(hash, Uri.encodeComponent(node.title));
   }
 
+
+  /// 官方热门推荐（T-D02）。
+  ///
+  /// 实测（2026-10-07，游客）：POST /api/recommender/popular → 200，
+  /// 响应 `{works:[…], pagination:{currentPage,pageSize,totalCount}}`，
+  /// totalCount 恒 100 —— 这是**推荐池上限，不是总库量**。所以：
+  /// - 不支持 order/sort：传了也被忽略（KikoFlu 同款注释"no sorting"），
+  ///   UI 必须在热门模式下禁用排序切换，否则用户改了排序却看到同一批结果；
+  /// - 不能拿 totalCount 当"共 N 页"的分母去显示"第 x / N 页"以外的含义
+  ///   （它只到 100，与全部作品动辄上万不是一回事）。
+  Future<OnlineWorksPage> getPopularWorks({
+    int page = 1,
+    int pageSize = 20,
+  }) async {
+    final response = await _dio.post(
+      '/api/recommender/popular',
+      data: {
+        'keyword': ' ',
+        'page': page,
+        'pageSize': pageSize,
+        'subtitle': 0,
+        'localSubtitledWorks': <String>[],
+        'withPlaylistStatus': <String>[],
+      },
+    );
+    return _parseWorksPage(response.data);
+  }
+
+  /// 列表响应 → 分页模型。两个列表端点共用（字段名一致）。
+  OnlineWorksPage _parseWorksPage(dynamic raw) {
+    final data = raw as Map<String, dynamic>;
+    final pagination = (data['pagination'] ?? {}) as Map<String, dynamic>;
+    final works = ((data['works'] ?? []) as List)
+        .map((w) => OnlineWork.fromJson(w as Map<String, dynamic>))
+        .toList();
+    final currentPage =
+        ((pagination['currentPage'] ?? 1) as num).toInt();
+    final size = ((pagination['pageSize'] ?? 20) as num).toInt();
+    final totalCount = ((pagination['totalCount'] ?? works.length) as num)
+        .toInt();
+    return OnlineWorksPage(
+      works: works,
+      currentPage: currentPage,
+      totalItems: totalCount,
+      // asmr.one 不直接给 totalPages，由 totalCount/pageSize 推导。
+      totalPages: size > 0 ? (totalCount / size).ceil() : 1,
+    );
+  }
 }
 
 /// 作品列表分页。

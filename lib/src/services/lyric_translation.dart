@@ -76,11 +76,26 @@ Future<LyricTranslationResult> translateLyrics(
 }
 
 /// 走真实翻译服务。
+///
+/// 端点整体不可用时**必须抛错**而不是返回空 map：空 map 到了 UI 侧会显示成
+/// 「已翻译 0 句」，看起来像字幕本来就没内容，把故障伪装成成功（v1.7.3
+/// 所有翻译点了都没反应，正是因为这个静默回落）。
 Future<Map<String, String>> defaultBatch(
   List<String> texts,
   void Function(int done, int total)? onProgress,
-) =>
-    TranslationService.translateBatch(texts, onProgress: onProgress);
+) async {
+  // 字幕不能截：一首歌常见 100+ 行，只译前 80 行会后半首没译文。
+  // 文件树才用 defaultMaxItems 控住单次耗时。
+  final batch = await TranslationService.translateBatchDetailed(
+    texts,
+    maxItems: 300,
+    onProgress: onProgress,
+  );
+  if (batch.unavailable) {
+    throw TranslationUnavailableException(batch.userMessage);
+  }
+  return batch.map;
+}
 
 /// 一行该显示的译文（无则 null）。
 ///

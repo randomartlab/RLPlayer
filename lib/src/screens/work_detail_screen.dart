@@ -59,12 +59,49 @@ class _WorkDetailScreenState extends State<WorkDetailScreen> {
       return;
     }
     setState(() => _titleTranslating = true);
-    final result = await TranslationService.translate(widget.work.title);
+    final (tag, payload) =
+        await TranslationService.attemptOne(widget.work.title);
     if (!mounted) return;
     setState(() {
-      _titleTranslation = result;
+      _titleTranslation = tag == TranslationService.okTag ? payload : null;
       _titleTranslating = false;
     });
+    _translationFeedback(tag, payload);
+  }
+
+  /// 翻译没出译文时要说出来：以前「端点挂了」和「本来就是中文」都显示成
+  /// 无变化，端点挂了时用户只看到「点了没反应」（v1.7.3 实机反馈）。
+  void _translationFeedback(String tag, String payload) {
+    if (tag == TranslationService.okTag) return;
+    final message = tag == TranslationService.errorTag
+        ? '翻译没成功：$payload'
+        : '这句没能译出差异（可能是译名已中文或纯编号），保持原文';
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(message),
+      duration: const Duration(seconds: 4),
+    ));
+  }
+
+  /// 批量翻译结果说明：整批不可用→报错；没内容可译→说清楚（不再静默）。
+  void _batchFeedback(BatchTranslation batch) {
+    if (batch.unavailable) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('翻译没成功：${batch.firstError ?? batch.userMessage}'),
+        duration: const Duration(seconds: 4),
+      ));
+    } else if (batch.isEmpty && batch.attempted > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('这些条目没有可译内容（保持原文）'),
+        duration: Duration(seconds: 3),
+      ));
+    } else if (batch.truncated) {
+      // 超上限未送译要说出来，不然用户以为整棵试都译过了。
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('只译了前 ${batch.attempted} 条（出译文 ${batch.translatedCount} 条），'
+            '其余保持原文：免费端点高频请求会被限流'),
+        duration: const Duration(seconds: 4),
+      ));
+    }
   }
 
   // ---- CV 名翻译（实机需求 2026-09-02）----
@@ -74,14 +111,15 @@ class _WorkDetailScreenState extends State<WorkDetailScreen> {
   Future<void> _translateCvs(List<String> vas) async {
     if (_cvTranslating || vas.isEmpty) return;
     setState(() => _cvTranslating = true);
-    final result = await TranslationService.translateBatch(vas);
+    final batch = await TranslationService.translateBatchDetailed(vas);
     if (!mounted) return;
     setState(() {
       _cvTranslations
         ..clear()
-        ..addAll(result);
+        ..addAll(batch.map);
       _cvTranslating = false;
     });
+    _batchFeedback(batch);
   }
 
   // ---- 文件树文件名翻译（kikoflu 同款；仅非中文生效）----
@@ -103,7 +141,7 @@ class _WorkDetailScreenState extends State<WorkDetailScreen> {
     });
     final names =
         _nodes.map((n) => n.displayName).where((n) => n.isNotEmpty).toList();
-    final result = await TranslationService.translateBatch(names,
+    final batch = await TranslationService.translateBatchDetailed(names,
         onProgress: (done, total) {
       if (mounted) setState(() => _fileTreeProgress = '$done/$total');
     });
@@ -111,10 +149,11 @@ class _WorkDetailScreenState extends State<WorkDetailScreen> {
     setState(() {
       _fileTreeTranslations
         ..clear()
-        ..addAll(result);
+        ..addAll(batch.map);
       _fileTreeTranslating = false;
       _fileTreeProgress = '';
     });
+    _batchFeedback(batch);
   }
 
   String _fileTreeDisplayName(String original) =>

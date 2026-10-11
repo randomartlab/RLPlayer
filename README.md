@@ -1,7 +1,7 @@
 # RLPlayer
 
 > 面向同人音声 / ASMR 的 Android 本地播放器。灵感与协议对齐 [kikoeru](https://github.com/kikoeru-project) / [kikoflu](https://github.com/kikoeru-project/kikoflu)，但在"本地优先 + 账号可同步"的思路上做成了独立、功能完整的作品管理播放器。
-> 当前版本 **v1.7.2**（内部 versionCode 59）。
+> 当前版本 **v1.7.4**（内部 versionCode 61）。
 > English: [README.en.md](README.en.md)
 
 ## 特性总览

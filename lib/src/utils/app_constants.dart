@@ -5,7 +5,7 @@
 /// 而这两种都不会报错。README 的版本行就漂过 55 个提交才被顺手修掉。
 library;
 
-const String kAppVersion = '1.7.3';
+const String kAppVersion = '1.7.4';
 const String kAppName = 'RLPlayer';
 const String kAppTagline = 'ASMR/同人音声本地播放器';
 const String kAppCredits = '致敬 kikoeru / kikoflu 的开源设计';

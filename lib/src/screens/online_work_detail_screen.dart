@@ -98,7 +98,7 @@ class _OnlineWorkDetailScreenState extends State<OnlineWorkDetailScreen> {
     }
 
     collect(_tracks!);
-    final result = await TranslationService.translateBatch(names,
+    final batch = await TranslationService.translateBatchDetailed(names,
         onProgress: (done, total) {
       if (mounted) setState(() => _fileTreeProgress = '$done/$total');
     });
@@ -106,10 +106,28 @@ class _OnlineWorkDetailScreenState extends State<OnlineWorkDetailScreen> {
     setState(() {
       _fileTreeTranslations
         ..clear()
-        ..addAll(result);
+        ..addAll(batch.map);
       _fileTreeTranslating = false;
       _fileTreeProgress = '';
     });
+    if (batch.unavailable) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('翻译没成功：${batch.firstError ?? batch.userMessage}'),
+        duration: const Duration(seconds: 4),
+      ));
+    } else if (batch.isEmpty && batch.attempted > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('这些条目没有可译内容（保持原文）'),
+        duration: Duration(seconds: 3),
+      ));
+    } else if (batch.truncated) {
+      // 超上限未送译要说出来，不然用户以为整棵试都译过了。
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('只译了前 ${batch.attempted} 条（出译文 ${batch.translatedCount} 条），'
+            '其余保持原文：免费端点高频请求会被限流'),
+        duration: const Duration(seconds: 4),
+      ));
+    }
   }
 
   /// 文件树行显示名（译文优先；仅非中文条目会有译文）。
@@ -122,12 +140,24 @@ class _OnlineWorkDetailScreenState extends State<OnlineWorkDetailScreen> {
   Future<void> _translateTitle() async {
     if (_translating) return;
     setState(() => _translating = true);
-    final result = await TranslationService.translate(widget.work.title);
+    final (tag, payload) =
+        await TranslationService.attemptOne(widget.work.title);
     if (mounted) {
       setState(() {
-        _titleTranslation = result;
+        _titleTranslation = tag == TranslationService.okTag ? payload : null;
         _translating = false;
       });
+      if (tag == TranslationService.errorTag) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('翻译没成功：$payload'),
+          duration: const Duration(seconds: 4),
+        ));
+      } else if (tag == TranslationService.skipTag) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('这个标题没能译出差异，保持原文'),
+          duration: Duration(seconds: 3),
+        ));
+      }
     }
   }
   bool _loading = true;

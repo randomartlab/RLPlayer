@@ -176,15 +176,40 @@ class _CommentSheetBody extends StatefulWidget {
 class _CommentSheetBodyState extends State<_CommentSheetBody> {
   final Map<String, String> _translations = {};
 
+  /// 正在翻译的评论 key（失败时靠它把提示送回 UI）。
+  final Set<String> _pending = {};
+
   Future<void> _translate(Map<String, dynamic> review) async {
     final key = '${review['date'] ?? ''}_${(review['comment'] as String?)?.length}';
     final comment = (review['comment'] as String?) ?? '';
-    if (comment.isEmpty || _translations.containsKey(key)) return;
-    final result = await TranslationService.translate(comment);
-    if (mounted && result != null) {
-      setState(() => _translations[key] = result);
+    if (comment.isEmpty) return;
+    if (_pending.contains(key)) return;
+    // 已有译文 → 切回原文（抽屉内「译/原」来回看）。
+    if (_translations.containsKey(key)) {
+      setState(() {
+        _translations.remove(key);
+        _failed.remove(key);
+      });
+      return;
     }
+    setState(() => _pending.add(key));
+    final (tag, payload) = await TranslationService.attemptOne(comment);
+    if (!mounted) return;
+    setState(() {
+      _pending.remove(key);
+      if (tag == TranslationService.okTag) {
+        _translations[key] = payload;
+        _failed.remove(key);
+      } else if (tag == TranslationService.errorTag) {
+        // 失败一定要告知：以前失败与「这条不用译」长得一模一样（点了没反应），
+        // v1.7.3 端点被拦时用户就是这样发现所有翻译都哑了。
+        _failed[key] = payload;
+      }
+    });
   }
+
+  /// 失败原因（按评论 key），展示在卡片内。
+  final Map<String, String> _failed = {};
 
   @override
   Widget build(BuildContext context) {
@@ -231,6 +256,8 @@ class _CommentSheetBodyState extends State<_CommentSheetBody> {
                     return _SheetReviewTile(
                       review: review,
                       translated: translated,
+                      error: _failed[key],
+                      pending: _pending.contains(key),
                       onTranslate: () => _translate(review),
                     );
                   },
@@ -243,10 +270,20 @@ class _CommentSheetBodyState extends State<_CommentSheetBody> {
 
 class _SheetReviewTile extends StatelessWidget {
   const _SheetReviewTile(
-      {required this.review, this.translated, required this.onTranslate});
+      {required this.review,
+      this.translated,
+      this.error,
+      this.pending = false,
+      required this.onTranslate});
 
   final Map<String, dynamic> review;
   final String? translated;
+
+  /// 翻译失败原因（非空则在卡片内说明，不再静默）。
+  final String? error;
+
+  /// 请求在飞：按钮位显进转圈，避免用户重复点。
+  final bool pending;
   final VoidCallback onTranslate;
 
   @override
@@ -311,16 +348,27 @@ class _SheetReviewTile extends StatelessWidget {
               ),
               if (comment.isNotEmpty && !isChinese)
                 IconButton(
-                  onPressed: translated != null ? () {} : onTranslate,
-                  icon: Icon(
-                      translated != null
-                          ? Icons.translate
-                          : Icons.g_translate,
-                      size: 16,
-                      color: translated != null
-                          ? scheme.primary
-                          : scheme.onSurfaceVariant),
-                  tooltip: '翻译评论',
+                  onPressed: pending ? null : onTranslate,
+                  icon: pending
+                      ? SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: scheme.primary),
+                        )
+                      : Icon(
+                          translated != null
+                              ? Icons.translate
+                              : Icons.g_translate,
+                          size: 16,
+                          color: translated != null
+                              ? scheme.primary
+                              : scheme.onSurfaceVariant),
+                  tooltip: translated != null
+                      ? '显示原文'
+                      : error != null
+                          ? '重试翻译'
+                          : '翻译评论',
                   visualDensity: VisualDensity.compact,
                 ),
             ],
@@ -363,6 +411,25 @@ class _SheetReviewTile extends StatelessWidget {
                     fontSize: 14, height: 1.65, letterSpacing: 0.1),
                 maxLines: null,
               ),
+            ),
+          ],
+          // 失败说明：把「点了没反应」变成可读原因（v1.7.3 翻译默默失效教训）。
+          if (translated == null && error != null) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Icon(Icons.error_outline,
+                    size: 13, color: scheme.error.withValues(alpha: 0.8)),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    '翻译没成功：$error（可重试）',
+                    style: TextStyle(
+                        fontSize: 11.5,
+                        color: scheme.error.withValues(alpha: 0.85)),
+                  ),
+                ),
+              ],
             ),
           ],
           const SizedBox(height: 6),

@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 import '../models/online_models.dart';
 import '../providers/mirror_provider.dart';
 import '../utils/cover_loading.dart';
+import '../utils/playlist_display.dart';
 import '../utils/ui_tokens.dart';
 import 'online_work_detail_screen.dart';
 import 'playlists_screen.dart';
@@ -159,7 +160,9 @@ class _ServerPlaylistsTabState extends State<ServerPlaylistsTab> {
         itemBuilder: (context, index) {
           final pl = _playlists[index];
           final id = _plId(pl);
-          final name = (pl['name'] ?? pl['title'] ?? '未命名') as String;
+          // 服务端系统歌单的 name 是 `__SYS_PLAYLIST_MARKED` 这类内部标记，
+          // 直出会让用户以为列表没拉进来（v1.7.4 实机反馈）。
+          final name = playlistDisplayName(pl['name'] ?? pl['title']);
           final count = _plCount(pl);
           return ListTile(
             dense: true,

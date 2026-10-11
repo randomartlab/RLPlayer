@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/mirror_provider.dart';
+import '../utils/playlist_display.dart';
 import '../utils/ui_tokens.dart';
 
 /// 展示账号播放列表底部弹层。返回 true 表示完成一次成功添加。
@@ -175,8 +176,11 @@ Future<bool> showAccountPlaylistSheet(
                     itemBuilder: (context, i) {
                       final pl = playlists[i];
                       final id = _plId(pl);
+                      // 系统歌单（「我标记的 / 我喜欢的」）服务端存的是内部
+                      // 标记名，这里必须换成人话，否则添完弹「已添加到
+                      // 「__SYS_PLAYLIST_MARKED」」这种回执。
                       final name =
-                          (pl['name'] ?? pl['title'] ?? '未命名') as String;
+                          playlistDisplayName(pl['name'] ?? pl['title']);
                       final count = _plCount(pl);
                       return ListTile(
                         dense: true,

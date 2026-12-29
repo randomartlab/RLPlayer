@@ -2,6 +2,24 @@
 
 All notable changes to RLPlayer. Versions follow `MAJOR.MINOR.PATCH+BUILD` (`pubspec.yaml` and `lib/src/utils/app_constants.dart` are kept in sync by `test/app_version_test.dart`).
 
+## [1.17.0] — 2026-12-29 · build 4055
+
+### Added
+- **均衡器**（设置 → 均衡器，Android 生效）：`services/equalizer.dart` + `screens/equalizer_screen.dart`。十段 −12…+12 dB 推子、四套出厂预设（直通 / 贴耳温润 / 深度助眠 / 清晰人声）、最多 30 条自定义预设（名称裁到 24 字、增益夹紧后持久化到 SharedPreferences）；按设备真实频段做对数频率线性插值写入 `AndroidEqualizer`；桌面/其他平台显示「当前平台不支持」。
+- **声音书签（拾遗胶囊）**：`services/bookmark_store.dart` + 播放页右上角书签按钮。在当前位置打点并写备注（≤80 字），最多 500 条，按位置排序；点书签跳转到该位置，可删除；数据存应用数据目录 `sound_bookmarks.json`。
+- **本地收听统计**：`services/listening_stats.dart` + `screens/listening_stats_screen.dart`。播放中按小时累计听音时长（相邻位置事件正增量、单次钳 ≤2 s，seek/换曲不计）；统计页显示累计时长、今日、听过的作品数、连续天数（每日 ≥1 分钟）与周一..周日 × 24 小时热力图；可清空；只存本机 `listening_stats.json`，不上传。
+- **屏蔽名单**：`services/blocklist.dart` + `screens/blocklist_screen.dart`。按作品（RJ 号或标题）或作者（社团 / CV）屏蔽，本地列表、筛选结果与相关推荐会隐藏命中条目（`LibraryProvider.visibleWorks/relatedWorks`），不删除文件、不阻止直接打开。
+- `test/equalizer_v117_test.dart`：21 例覆盖均衡器预设/插值/夹紧/上限、书签增删排序持久化与损坏恢复、统计聚合/热力图/连续天数/落盘、屏蔽名单键与过滤。
+
+### Changed
+- 在线播放会话的归属键改为按主机区分（`online:<host>`），不同在线源之间不再共用断点/会话记录；本地仍共用 `local`。
+- 版本升至 `1.17.0+4055`（`pubspec.yaml` 与 `app_constants.dart` 同步）。
+
+### Verified / 未验证
+- `dart analyze lib test` 0 error / 0 warning；`flutter test --no-pub` 752 通过 / 6 跳过 / 0 失败。
+- macOS release 包随本版一起发布（`flutter build macos --release` + `tool/sign-macos.sh`）。
+- 未真机验证：Android 真机上的均衡器听感、macOS 端实际启动/播放/均衡器（macOS 不应用均衡器）、书签与统计在真机上的长期累计。
+
 ## [1.16.0] — 2026-12-29 · build 4054
 
 ### Added

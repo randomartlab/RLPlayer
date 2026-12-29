@@ -26,6 +26,9 @@ import 'privacy_mode_settings_screen.dart';
 import '../services/backup_service.dart';
 import '../services/cache_policy.dart';
 import 'tts_settings_screen.dart';
+import 'equalizer_screen.dart';
+import 'listening_stats_screen.dart';
+import 'blocklist_screen.dart';
 import 'log_screen.dart';
 import 'mirror_management_screen.dart';
 import 'package:kiko_local/src/services/net_meta_service.dart';
@@ -226,6 +229,48 @@ class SettingsScreen extends StatelessWidget {
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (context) => const TtsSettingsScreen(),
+                  ),
+                ),
+              ),
+              ListTile(
+                leading: _LeadingIcon(
+                  icon: Icons.equalizer_rounded,
+                  context: context,
+                ),
+                title: const Text('均衡器'),
+                subtitle: const Text('十段均衡器、出厂预设与自定义预设（Android 生效）'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (context) => const EqualizerScreen(),
+                  ),
+                ),
+              ),
+              ListTile(
+                leading: _LeadingIcon(
+                  icon: Icons.insights_outlined,
+                  context: context,
+                ),
+                title: const Text('收听统计'),
+                subtitle: const Text('本机累计时长、连续天数与一周 × 24 小时热力图'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (context) => const ListeningStatsScreen(),
+                  ),
+                ),
+              ),
+              ListTile(
+                leading: _LeadingIcon(
+                  icon: Icons.block_outlined,
+                  context: context,
+                ),
+                title: const Text('屏蔽名单'),
+                subtitle: const Text('按作品（RJ 号/标题）或作者隐藏列表条目，不删除文件'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (context) => const BlocklistScreen(),
                   ),
                 ),
               ),

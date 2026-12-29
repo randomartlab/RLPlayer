@@ -12,12 +12,14 @@ import 'package:path_provider/path_provider.dart';
 import '../services/privacy_mode.dart';
 import '../services/tts_service.dart';
 import '../services/tts_settings.dart';
+import '../services/equalizer.dart';
 import '../services/screen_awake_service.dart';
 import '../services/audio_motion_controller.dart';
 import '../services/floating_lyric_service.dart';
 import '../widgets/player/lyric_view.dart';
 
 import '../models/audio_track.dart';
+import '../services/listening_stats.dart';
 import '../models/subtitle_entry.dart';
 import '../services/audio_player_service.dart';
 import '../services/file_change_guard.dart';
@@ -146,6 +148,7 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
     _lyricSubscriptions.addAll([
       positionStream.listen(lyricController.locateTo),
       seekEvents.listen(lyricController.locateTo),
+      positionStream.listen(_trackListeningStats),
     ]);
     lyricController.addListener(_onLyricLineChanged);
 
@@ -188,7 +191,16 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
       }
     }));
 
-    // 生命周期：切后台/被挂起立即落断点（否则被系统杀掉丢最后几分钟进度）。
+    // 均衡器（v1.17）：Android 落到系统 Equalizer；桌面端只保存设置。
+    unawaited(_applyEqualizer());
+    EqualizerStore.instance.addListener(_onEqualizerChanged);
+    _equalizerUnlisten =
+        () => EqualizerStore.instance.removeListener(_onEqualizerChanged);
+    unawaited(EqualizerStore.instance.ready.then((_) {
+      if (!_disposed) unawaited(_applyEqualizer());
+    }));
+
+    // 生命周期：切后台/被挂起立即落断点（否则系统杀掉丢最后几分钟进度）。
     WidgetsBinding.instance.addObserver(this);
     // 冷启动恢复上次播放会话（只摆好队列与进度，不自动开播）。
     unawaited(
@@ -429,6 +441,16 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
   AudioPlayer? _ttsAudio;
   VoidCallback? _ttsSettingsUnlisten;
 
+  VoidCallback? _equalizerUnlisten;
+
+  void _onEqualizerChanged() => unawaited(_applyEqualizer());
+
+  Future<void> _applyEqualizer() =>
+      handler.applyEqualizer(EqualizerStore.instance.current);
+
+  /// 设备是否支持系统均衡器（Android 才有）。
+  bool get equalizerSupported => handler.equalizerSupported;
+
   void _onTtsSettingsChanged() {
     if (_disposed) return;
     final settings = TtsSettingsStore.instance.current;
@@ -577,6 +599,23 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   AudioTrack? _currentTrack;
   bool _isPlaying = false;
+
+  Duration? _lastStatsPos;
+  String? _lastStatsTrackId;
+
+  /// 听音计时：只在播放中累计相邻位置事件的正增量，单次钳到 2 秒内，
+  /// seek / 换曲产生的跳变不计入。
+  void _trackListeningStats(Duration pos) {
+    final track = _currentTrack;
+    final last = _lastStatsPos;
+    final sameTrack = track != null && track.id == _lastStatsTrackId;
+    _lastStatsPos = pos;
+    _lastStatsTrackId = track?.id;
+    if (track == null || !_isPlaying || !sameTrack || last == null) return;
+    final delta = pos - last;
+    if (delta <= Duration.zero || delta > const Duration(seconds: 2)) return;
+    ListeningStatsStore.instance.recordNow(track.id, delta.inMilliseconds);
+  }
 
   AudioTrack? get currentTrack => _currentTrack;
 
@@ -897,6 +936,7 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _privacyUnlisten?.call();
     _ttsSettingsUnlisten?.call();
+    _equalizerUnlisten?.call();
     _ttsToken++;
     handler.setDuckFactor(1.0);
     unawaited(_ttsAudio?.dispose());

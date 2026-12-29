@@ -8,6 +8,7 @@ import 'package:just_audio/just_audio.dart';
 
 import '../models/audio_track.dart';
 import 'cover_blur.dart';
+import 'equalizer.dart';
 import 'playback_session_store.dart';
 import 'privacy_mode.dart';
 
@@ -47,12 +48,17 @@ class AudioPlayerHandler extends BaseAudioHandler {
   /// Android 原生响度增强器（正 dB 才有效；负 dB 走 setVolume 衰减）。
   AndroidLoudnessEnhancer? _enhancer;
 
+  /// Android 系统均衡器（v1.17）；非 Android 为 null。
+  AndroidEqualizer? _equalizer;
+
   late final AudioPlayer _player;
 
   AudioPlayerHandler() {
     if (defaultTargetPlatform == TargetPlatform.android) {
       final enhancer = AndroidLoudnessEnhancer();
       _enhancer = enhancer;
+      final equalizer = AndroidEqualizer();
+      _equalizer = equalizer;
       _player = AudioPlayer(
         useProxyForRequestHeaders: false,
         audioLoadConfiguration: const AudioLoadConfiguration(
@@ -68,7 +74,7 @@ class AudioPlayerHandler extends BaseAudioHandler {
             prioritizeTimeOverSizeThresholds: false,
           ),
         ),
-        audioPipeline: AudioPipeline(androidAudioEffects: [enhancer]),
+        audioPipeline: AudioPipeline(androidAudioEffects: [enhancer, equalizer]),
       );
     } else {
       _player = AudioPlayer();
@@ -203,6 +209,31 @@ class AudioPlayerHandler extends BaseAudioHandler {
 
   /// dB → 生效输出：正值交给原生 LoudnessEnhancer（真放大），
   /// 负值降 setVolume（衰减）；不再靠 `setVolume(4.0)` 假装有效。
+  /// 设备是否提供系统均衡器（Android 才有；macOS/桌面为 false）。
+  bool get equalizerSupported => _equalizer != null;
+
+  /// 把 EQ 设置落到系统均衡器：关闭即旁路；开启时按设备真实频段采样预设曲线。
+  Future<void> applyEqualizer(EqualizerSettings settings) async {
+    final eq = _equalizer;
+    if (eq == null) return;
+    try {
+      await eq.setEnabled(settings.enabled);
+      if (!settings.enabled) return;
+      final params = await eq.parameters;
+      final bands = params.bands;
+      if (bands.isEmpty) return;
+      final gains = settings.activePreset.gainsForFrequencies([
+        for (final b in bands) b.centerFrequency,
+      ]);
+      for (var i = 0; i < bands.length && i < gains.length; i++) {
+        final g = gains[i].clamp(params.minDecibels, params.maxDecibels);
+        await bands[i].setGain(g.toDouble());
+      }
+    } catch (e) {
+      debugPrint('[EQ] 应用均衡器失败：$e');
+    }
+  }
+
   Future<void> setGainDb(double db) async {
     _gainDb = db.clamp(-12.0, 12.0);
     await _applyOutputLevel();
@@ -347,7 +378,13 @@ class AudioPlayerHandler extends BaseAudioHandler {
   String get _sessionOwnerKey {
     if (_queue.isEmpty) return 'local';
     final source = _queue[_currentIndex].source;
-    return source.startsWith('http') ? 'online' : 'local';
+    final uri = Uri.tryParse(source);
+    if (uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty) {
+      return 'online:${uri.host}';
+    }
+    return 'local';
   }
 
   /// 立即落盘当前队列与进度（暂停/后台/seek/切歌时调用）。

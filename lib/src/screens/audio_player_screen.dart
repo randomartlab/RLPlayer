@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../services/bookmark_store.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -256,6 +257,20 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen>
     } else {
       audio.acceptResumePrompt();
     }
+  }
+
+  /// 声音书签：在当前位置打点 / 跳到已有点 / 删除。
+  void _openBookmarks(AudioTrack? track) {
+    final audio = context.read<AudioPlayerProvider>();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => _BookmarkSheet(
+        track: track,
+        position: _position,
+        onSeek: (pos) => audio.seek(pos),
+      ),
+    );
   }
 
   Future<void> _handleAbLoopTap(AudioPlayerProvider audio) async {
@@ -710,6 +725,11 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen>
           tooltip: '进入沉浸模式',
           icon: const Icon(Icons.fullscreen),
           onPressed: () => _setImmersive(true),
+        ),
+        IconButton(
+          tooltip: '声音书签（打点）',
+          icon: const Icon(Icons.bookmark_add_outlined),
+          onPressed: () => _openBookmarks(track),
         ),
         IconButton(
           tooltip: '播放队列',
@@ -1406,5 +1426,160 @@ class _PlayerPageState extends State<_PlayerPage>
   Widget build(BuildContext context) {
     super.build(context);
     return widget.child;
+  }
+}
+
+
+/// 声音书签底部弹窗（v1.17）。
+class _BookmarkSheet extends StatefulWidget {
+  const _BookmarkSheet({
+    required this.track,
+    required this.position,
+    required this.onSeek,
+  });
+
+  final AudioTrack? track;
+  final Duration position;
+  final Future<void> Function(Duration position) onSeek;
+
+  @override
+  State<_BookmarkSheet> createState() => _BookmarkSheetState();
+}
+
+class _BookmarkSheetState extends State<_BookmarkSheet> {
+  final BookmarkStore _store = BookmarkStore.instance;
+  final TextEditingController _note = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _store.ensureLoaded().then((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  Future<void> _add() async {
+    final track = widget.track;
+    if (track == null) return;
+    final added = await _store.add(track, widget.position, note: _note.text);
+    _note.clear();
+    if (!mounted) return;
+    setState(() {});
+    if (added == null) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('书签已满（最多 500 条）'), duration: Duration(seconds: 2)),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final track = widget.track;
+    final theme = Theme.of(context);
+    final list = track == null ? const <SoundBookmark>[] : _store.forTrack(track.id);
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: 16,
+          right: 16,
+          top: 16,
+          bottom: MediaQuery.of(context).viewInsets.bottom + 12,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('声音书签', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 4),
+            Text(
+              track == null
+                  ? '当前没有正在播放的音轨'
+                  : '${track.title} · 当前位置 ${_fmt(widget.position)}',
+              style: theme.textTheme.bodySmall,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _note,
+                    enabled: track != null,
+                    maxLength: 80,
+                    decoration: const InputDecoration(
+                      labelText: '备注（可选）',
+                      hintText: '如「这里开始进入正题」',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                      counterText: '',
+                    ),
+                    onSubmitted: (_) => _add(),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  onPressed: track == null ? null : _add,
+                  icon: const Icon(Icons.add_location_alt_outlined),
+                  label: const Text('打点'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (track != null && list.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text('这条音轨还没有书签。', style: theme.textTheme.bodySmall),
+              ),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(context).size.height * 0.35,
+              ),
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final b in list)
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.bookmark),
+                      title: Text(
+                        b.note.isEmpty ? '书签 ${_fmt(b.position)}' : b.note,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(_fmt(b.position)),
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        widget.onSeek(b.position);
+                      },
+                      trailing: IconButton(
+                        tooltip: '删除书签',
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () async {
+                          await _store.remove(b.id);
+                          if (mounted) setState(() {});
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static String _fmt(Duration d) {
+    final m = d.inMinutes;
+    final s = d.inSeconds % 60;
+    return '$m:${s.toString().padLeft(2, '0')}';
   }
 }

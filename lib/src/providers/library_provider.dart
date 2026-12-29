@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../services/blocklist.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -123,7 +124,18 @@ class LibraryProvider extends ChangeNotifier {
   }) : _scannerFactory =
            scannerFactory ??
            ((coversDir) => LocalLibraryScanner(embeddedCoverDir: coversDir)) {
+    _listenBlocklist();
     ready = _init();
+  }
+
+  void _listenBlocklist() {
+    BlocklistStore.instance.addListener(notifyListeners);
+  }
+
+  @override
+  void dispose() {
+    BlocklistStore.instance.removeListener(notifyListeners);
+    super.dispose();
   }
 
   LibraryProvider.forDatabase(
@@ -135,6 +147,7 @@ class LibraryProvider extends ChangeNotifier {
            ((coversDir) => LocalLibraryScanner(embeddedCoverDir: coversDir)) {
     _db = database;
     _coversDirectory = coversDirectory;
+    _listenBlocklist();
     ready = _reloadWorks();
   }
 
@@ -387,9 +400,14 @@ class LibraryProvider extends ChangeNotifier {
 
   /// 应用筛选后的作品列表（本地/网络字段统一过滤，全部条件 AND）。
   List<Work> get visibleWorks {
-    if (!hasActiveFilters) return List.unmodifiable(_works);
+    final blocked = BlocklistStore.instance;
+    if (!hasActiveFilters) {
+      if (blocked.isEmpty) return List.unmodifiable(_works);
+      return List.unmodifiable(_works.where((w) => !blocked.hidesWork(w)));
+    }
     return List.unmodifiable(
       _works.where((w) {
+        if (blocked.hidesWork(w)) return false;
         switch (filterIdentified) {
           case LocalIdentifiedFilter.all:
             break;
@@ -971,12 +989,17 @@ class LibraryProvider extends ChangeNotifier {
   /// 同社团的其他本地作品（详情页推荐位，PRD §5.5 ⑪）。
   List<Work> relatedWorks(Work work, {int limit = 10}) {
     final circle = work.circleName;
+    final blocked = BlocklistStore.instance;
     if (circle == null || circle.isEmpty) {
       // 无社团时回退到最近添加的其他作品。
-      return _works.where((w) => w.id != work.id).toList().take(limit).toList();
+      return _works
+          .where((w) => w.id != work.id && !blocked.hidesWork(w))
+          .toList()
+          .take(limit)
+          .toList();
     }
     final related = _works
-        .where((w) => w.id != work.id && w.circleName == circle)
+        .where((w) => w.id != work.id && w.circleName == circle && !blocked.hidesWork(w))
         .toList();
     if (related.length < limit) {
       for (final other in _works) {

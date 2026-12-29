@@ -2,6 +2,23 @@
 
 All notable changes to RLPlayer. Versions follow `MAJOR.MINOR.PATCH+BUILD` (`pubspec.yaml` and `lib/src/utils/app_constants.dart` are kept in sync by `test/app_version_test.dart`).
 
+## [1.18.0] — 2026-12-29 · build 4056
+
+### Added
+- **ZipVoice 兜底后端（F06）**：`tts_backend.dart` 新增 `ZipVoiceBackend`（默认 `http://127.0.0.1:8766`，`GET /health`、`POST /tts`，JSON 携带 `text` / `ref_text` / `language` / `ref_audio_wav_base64`）。能力位新增 `referenceText`；缺参考文本或参考音直接报错，不静默回落。设置页可选 ZipVoice 并填写服务地址。
+- **参考音高级处理（F12/F13）**：`services/ref_audio_processor.dart` 纯 Dart WAV(PCM16) 处理器：谱减降噪（低能量帧噪声估计 + 谱底 0.10）与首尾静音裁剪（20ms 帧、相对峰值 2% 阈值、两端各留 1 帧余量、中间停顿原样保留）；两项默认关闭。设置页在 ZipVoice 下可填参考音绝对路径与逐字参考文本、切换开关、点「处理并生成试听文件」输出时长变化与试听 WAV 路径。
+- **配音语言（F14）**：ZipVoice 下提供下拉选择（自动（推荐）/ 中文 / 英文 / 日文），随请求发送并持久化；VoiceBag 下显示「当前后端不支持语种选择」。
+- `TtsSynthesisOptions`：后端合成接口的可选参数（参考文本、预处理后参考音、语种）；`TtsService` 在参考音/语种变化时清空语音缓存。
+- `test/v118_tts_test.dart`：18 例覆盖 WAV 解析拒绝、裁剪保中间停顿、全静音不裁空、降噪底噪下降且朗读段保留、立体声、ZipVoice 请求体/错误体/探测、设置持久化与回落、服务读取参考音文件与 VoiceBag 不读参考音。
+
+### Still not done（需外部条件）
+- Pokka Mini 端侧（F03/F04/F07–F09）：缺端侧推理引擎（NDK + Rust 链）与约 145MB 模型资产，未随包提供。
+- VoiceBag 真实联调、Android 真机与 macOS 实际播放：本机 adb 无设备、未安装 VoiceBag，仅用假适配器单测验证协议与状态机。
+- v1.18+ 候选（标签雷达、RAR/7z 字幕、夜间响度、系统级 DSP）本轮未开工。
+
+### Verified
+- `dart analyze lib test` 0 error / 0 warning；`flutter test --no-pub` 770 通过 / 6 跳过 / 0 失败。
+
 ## [1.17.0] — 2026-12-29 · build 4055
 
 ### Added

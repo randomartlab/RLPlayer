@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -32,7 +33,12 @@ class TtsBackendCapabilities {
     this.referenceAudio = false,
     this.languagePicker = false,
     this.streaming = false,
+    this.referenceText = false,
   });
+
+  /// 是否要求「参考音 + 逐字参考文本」（ZipVoice 路线）。为 true 时设置页
+  /// 启用参考音选择/试听、降噪、首尾静音裁剪与语种选择（F06/F12/F13/F14）。
+  final bool referenceText;
 
   /// 是否在工作进程内自带模型（端侧）。
   final bool localModel;
@@ -47,10 +53,28 @@ class TtsBackendCapabilities {
   final bool streaming;
 }
 
+/// 一次合成请求的可选参数（参考音路线使用）。
+class TtsSynthesisOptions {
+  const TtsSynthesisOptions({
+    this.referenceText,
+    this.referenceAudioWav,
+    this.language = 'auto',
+  });
+
+  /// 与参考音逐字一致的参考文本。
+  final String? referenceText;
+
+  /// 已按 F12/F13 预处理过的参考音（WAV PCM16 字节）。
+  final Uint8List? referenceAudioWav;
+
+  /// 语种代码：auto / zh / en / ja。
+  final String language;
+}
+
 /// 配音后端抽象（F02）：设置页只认接口，不认具体实现。
 ///
-/// v1.16 只注册 [VoiceBagBackend]（本机 HTTP）；Pokka Mini / ZipVoice
-/// 只保留枚举位，不挂 UI（见 plans/019）。
+/// 已注册：[VoiceBagBackend]（本机 HTTP）、[ZipVoiceBackend]（自建 HTTP 兜底）。
+/// Pokka Mini 端侧只保留枚举位与说明（缺端侧推理引擎与模型，见 plans/019）。
 abstract class TtsBackend {
   String get id;
   String get displayName;
@@ -61,7 +85,11 @@ abstract class TtsBackend {
   Future<TtsHealth> probe();
 
   /// 合成一段文本，返回音频字节（WAV/MP3 等由后端决定）。
-  Future<Uint8List> synthesize(String text, {Duration? timeout});
+  Future<Uint8List> synthesize(
+    String text, {
+    Duration? timeout,
+    TtsSynthesisOptions? options,
+  });
 }
 
 /// VoiceBag（本机 HTTP，Qwen3-TTS）后端。
@@ -151,7 +179,11 @@ class VoiceBagBackend implements TtsBackend {
   }
 
   @override
-  Future<Uint8List> synthesize(String text, {Duration? timeout}) async {
+  Future<Uint8List> synthesize(
+    String text, {
+    Duration? timeout,
+    TtsSynthesisOptions? options,
+  }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) {
       throw const TtsBackendException('没有可朗读的文本');
@@ -232,22 +264,185 @@ class TtsBackendRegistry {
     (
       id: pokka,
       name: 'Pokka Mini（端内本地）',
-      note: '暂未提供：端侧模型体积与打包成本待评估（后续版本）。',
+      note: '暂未提供：缺端侧推理引擎（NDK+Rust）与约 145MB 模型资产，不随包分发。',
       enabled: false,
     ),
     (
       id: zipvoice,
-      name: '标准 ZipVoice（兜底预案，暂未启用）',
-      note: '需要与参考音匹配的参考文本，当前版本未随包提供。',
-      enabled: false,
+      name: '标准 ZipVoice（兜底预案，本机或 LAN HTTP）',
+      note: '需要与参考音逐字匹配的参考文本；在下方填写 ZipVoice 服务地址、参考音 WAV 与参考文本后启用。',
+      enabled: true,
     ),
   ];
 
-  static TtsBackend create(String id, {String? baseUrl, Dio? dio}) {
-    // 未知/未启用的选择一律回落到唯一实现，避免设置被改坏后没有后端。
-    if (id == voicebag) {
-      return VoiceBagBackend(baseUrl: baseUrl, dio: dio);
+  /// 可持久化/可选择的已启用后端 id。
+  static List<String> get enabledIds =>
+      kinds.where((k) => k.enabled).map((k) => k.id).toList(growable: false);
+
+  static TtsBackend create(
+    String id, {
+    String? baseUrl,
+    String? zipVoiceUrl,
+    Dio? dio,
+  }) {
+    // 未启用或未知的选择一律回落到 VoiceBag，避免设置被改坏后没有后端。
+    if (id == zipvoice) {
+      return ZipVoiceBackend(baseUrl: zipVoiceUrl, dio: dio);
     }
     return VoiceBagBackend(baseUrl: baseUrl, dio: dio);
+  }
+}
+
+/// ZipVoice（F06 兜底）HTTP 后端。
+///
+/// 约定（可按自建服务调整）：
+/// - `GET {baseUrl}/health` 2xx 即就绪；
+/// - `POST {baseUrl}/tts` JSON：
+///   `{"text": "...", "format": "wav", "ref_text": "...", "language": "auto",
+///     "ref_audio_wav_base64": "<参考音 WAV（已按 F12/F13 预处理）>"}`，
+///   响应体为音频字节。
+/// 参考文本是 ZipVoice 的硬前提：缺失时直接报错，不静默退回 VoiceBag。
+class ZipVoiceBackend implements TtsBackend {
+  ZipVoiceBackend({String? baseUrl, Dio? dio})
+    : baseUrl = normalizeBaseUrl(baseUrl ?? defaultBaseUrl),
+      _dio =
+          dio ??
+          Dio(
+            BaseOptions(
+              connectTimeout: const Duration(seconds: 3),
+              receiveTimeout: const Duration(seconds: 60),
+              validateStatus: (_) => true,
+              responseType: ResponseType.bytes,
+            ),
+          );
+
+  static const String defaultBaseUrl = 'http://127.0.0.1:8766';
+
+  final String baseUrl;
+  final Dio _dio;
+
+  @override
+  String get id => TtsBackendRegistry.zipvoice;
+
+  @override
+  String get displayName => '标准 ZipVoice（本机 HTTP）';
+
+  @override
+  String get description =>
+      '自建或本机运行的 ZipVoice HTTP 服务；需要参考音与逐字参考文本。'
+      '参考音可先做降噪与首尾静音裁剪（默认关闭），模型不随本应用分发。';
+
+  @override
+  TtsBackendCapabilities get capabilities => const TtsBackendCapabilities(
+    localModel: false,
+    referenceAudio: true,
+    languagePicker: true,
+    streaming: false,
+    referenceText: true,
+  );
+
+  static String normalizeBaseUrl(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return defaultBaseUrl;
+    return VoiceBagBackend.normalizeBaseUrl(trimmed);
+  }
+
+  @override
+  Future<TtsHealth> probe() async {
+    try {
+      final response = await _dio.get<dynamic>(
+        '$baseUrl/health',
+        options: Options(
+          responseType: ResponseType.plain,
+          receiveTimeout: const Duration(seconds: 3),
+          validateStatus: (_) => true,
+        ),
+      );
+      final code = response.statusCode ?? 0;
+      if (code >= 200 && code < 300) {
+        return const TtsHealth(TtsBackendStatus.ready, detail: '已连接');
+      }
+      return TtsHealth(TtsBackendStatus.unreachable, detail: 'ZipVoice 服务返回 HTTP $code');
+    } on DioException catch (e) {
+      return TtsHealth(TtsBackendStatus.unreachable, detail: _describe(e));
+    } catch (e) {
+      return TtsHealth(TtsBackendStatus.unreachable, detail: '$e');
+    }
+  }
+
+  @override
+  Future<Uint8List> synthesize(
+    String text, {
+    Duration? timeout,
+    TtsSynthesisOptions? options,
+  }) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) {
+      throw const TtsBackendException('没有可朗读的文本');
+    }
+    final refText = options?.referenceText?.trim() ?? '';
+    final refWav = options?.referenceAudioWav;
+    if (refText.isEmpty) {
+      throw const TtsBackendException('ZipVoice 需要与参考音逐字一致的参考文本');
+    }
+    if (refWav == null || refWav.isEmpty) {
+      throw const TtsBackendException('ZipVoice 需要参考音（WAV）');
+    }
+    final language = (options?.language ?? 'auto').trim();
+    try {
+      final response = await _dio.post<dynamic>(
+        '$baseUrl/tts',
+        data: {
+          'text': trimmed,
+          'format': 'wav',
+          'ref_text': refText,
+          'language': language.isEmpty ? 'auto' : language,
+          'ref_audio_wav_base64': base64Encode(refWav),
+        },
+        options: Options(
+          responseType: ResponseType.bytes,
+          headers: {'Accept': 'audio/*'},
+          receiveTimeout: timeout ?? const Duration(seconds: 45),
+          sendTimeout: const Duration(seconds: 10),
+          validateStatus: (_) => true,
+        ),
+      );
+      final code = response.statusCode ?? 0;
+      if (code < 200 || code >= 300) {
+        throw TtsBackendException('ZipVoice 合成失败（HTTP $code）');
+      }
+      final data = response.data;
+      final bytes = data is Uint8List
+          ? data
+          : data is List<int>
+          ? Uint8List.fromList(data)
+          : null;
+      if (bytes == null || bytes.isEmpty) {
+        throw const TtsBackendException('ZipVoice 返回了空音频');
+      }
+      if (bytes.length > VoiceBagBackend.maxAudioBytes) {
+        throw const TtsBackendException('ZipVoice 返回的音频过大');
+      }
+      if (bytes.first == 0x7B || bytes.first == 0x5B) {
+        throw const TtsBackendException('ZipVoice 返回的不是音频数据');
+      }
+      return bytes;
+    } on TtsBackendException {
+      rethrow;
+    } on DioException catch (e) {
+      throw TtsBackendException('ZipVoice 不可用：${_describe(e)}');
+    } catch (e) {
+      throw TtsBackendException('ZipVoice 合成异常：$e');
+    }
+  }
+
+  static String _describe(DioException e) {
+    return switch (e.type) {
+      DioExceptionType.connectionTimeout ||
+      DioExceptionType.sendTimeout ||
+      DioExceptionType.receiveTimeout => '连接 ZipVoice 超时',
+      DioExceptionType.connectionError => '连不上 ZipVoice 服务（请确认地址可达且服务已启动）',
+      _ => e.message ?? '网络错误',
+    };
   }
 }

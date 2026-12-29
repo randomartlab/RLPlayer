@@ -196,9 +196,9 @@ void main() {
       );
     });
 
-    test('Registry：只有 VoiceBag 启用，未知 id 回落 VoiceBag', () {
+    test('Registry：VoiceBag 与 ZipVoice 启用，未知 id 回落 VoiceBag', () {
       final enabled = TtsBackendRegistry.kinds.where((k) => k.enabled).map((k) => k.id).toList();
-      expect(enabled, ['voicebag']);
+      expect(enabled, ['voicebag', 'zipvoice']);
       final b = TtsBackendRegistry.create('does-not-exist');
       expect(b.id, 'voicebag');
       expect(b.capabilities.referenceAudio, isTrue);

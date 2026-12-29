@@ -1,7 +1,9 @@
 import 'dart:collection';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'ref_audio_processor.dart';
 import 'tts_backend.dart';
 import 'tts_settings.dart';
 
@@ -30,9 +32,12 @@ class TtsService extends ChangeNotifier {
   static const int maxCacheEntries = 24;
 
   TtsSettings get settings => _settings;
-  TtsBackend get backend => _backend ??= TtsBackendRegistry.create(
+  TtsBackend get backend => _backend ??= _createBackend();
+
+  TtsBackend _createBackend() => TtsBackendRegistry.create(
     _settings.backendId,
     baseUrl: _settings.voiceBagUrl,
+    zipVoiceUrl: _settings.zipVoiceUrl,
   );
 
   TtsBackendStatus get status => _status;
@@ -40,31 +45,41 @@ class TtsService extends ChangeNotifier {
   String? get lastError => _lastError;
 
   /// 就绪文案：竞品页「模型已就绪（约 145MB）」在 HTTP 路线下的对应表达。
-  String get statusLine => switch (_status) {
-    TtsBackendStatus.ready => '后端已就绪（VoiceBag 本机 HTTP）',
-    TtsBackendStatus.probing => '正在探测 VoiceBag…',
-    TtsBackendStatus.unreachable => '未连接到 VoiceBag',
-    TtsBackendStatus.unknown => '尚未探测',
-  };
+  String get statusLine {
+    final name = backend.id == TtsBackendRegistry.zipvoice ? 'ZipVoice' : 'VoiceBag';
+    return switch (_status) {
+      TtsBackendStatus.ready => '后端已就绪（$name 本机 HTTP）',
+      TtsBackendStatus.probing => '正在探测 $name…',
+      TtsBackendStatus.unreachable => '未连接到 $name',
+      TtsBackendStatus.unknown => '尚未探测',
+    };
+  }
 
   void applySettings(TtsSettings next) {
-    final urlChanged = next.voiceBagUrl != _settings.voiceBagUrl ||
-        next.backendId != _settings.backendId;
+    final before = _settings;
+    final endpointChanged = next.voiceBagUrl != before.voiceBagUrl ||
+        next.zipVoiceUrl != before.zipVoiceUrl ||
+        next.backendId != before.backendId;
+    final voiceRecipeChanged = next.refAudioPath != before.refAudioPath ||
+        next.refText != before.refText ||
+        next.refDenoise != before.refDenoise ||
+        next.refTrimSilence != before.refTrimSilence ||
+        next.language != before.language;
     _settings = next;
-    if (urlChanged) {
+    if (endpointChanged) {
       _backend = null;
       _status = TtsBackendStatus.unknown;
       _detail = null;
+      _cache.clear();
+    } else if (voiceRecipeChanged) {
+      // 参考音/语种变了：旧语音缓存不再对应当前音色。
       _cache.clear();
     }
     notifyListeners();
   }
 
   void _syncBackend() {
-    _backend ??= TtsBackendRegistry.create(
-      _settings.backendId,
-      baseUrl: _settings.voiceBagUrl,
-    );
+    _backend ??= _createBackend();
   }
 
   Future<TtsHealth> probe() async {
@@ -120,7 +135,8 @@ class TtsService extends ChangeNotifier {
       return cached;
     }
     try {
-      final bytes = await backend.synthesize(key, timeout: timeout);
+      final options = await _optionsForBackend();
+      final bytes = await backend.synthesize(key, timeout: timeout, options: options);
       _cache[key] = bytes;
       while (_cache.length > maxCacheEntries) {
         _cache.remove(_cache.keys.first);
@@ -135,6 +151,53 @@ class TtsService extends ChangeNotifier {
     } catch (e) {
       _recordError('$e');
       rethrow;
+    }
+  }
+
+  /// ZipVoice 等 referenceText 后端：读取参考音并按 F12/F13 设置预处理。
+  /// VoiceBag 路线返回 null（音色由 VoiceBag 自行管理）。
+  Future<TtsSynthesisOptions?> _optionsForBackend() async {
+    if (!backend.capabilities.referenceText) return null;
+    final s = _settings;
+    final path = s.refAudioPath.trim();
+    final refText = s.refText.trim();
+    if (path.isEmpty) {
+      throw const TtsBackendException('请先在设置里填写参考音 WAV 文件路径');
+    }
+    if (refText.isEmpty) {
+      throw const TtsBackendException('请先在设置里填写与参考音逐字一致的参考文本');
+    }
+    Uint8List raw;
+    try {
+      final file = File(path);
+      if (!await file.exists()) {
+        throw const TtsBackendException('参考音文件不存在');
+      }
+      if (await file.length() > 64 * 1024 * 1024) {
+        throw const TtsBackendException('参考音文件过大（上限 64MB）');
+      }
+      raw = await file.readAsBytes();
+      final processed = RefAudioProcessor.process(
+        raw,
+        denoise: s.refDenoise,
+        trimSilence: s.refTrimSilence,
+      );
+      return TtsSynthesisOptions(
+        referenceText: refText,
+        referenceAudioWav: processed.wav,
+        language: s.language,
+      );
+    } on TtsBackendException catch (e) {
+      _recordError(e.message);
+      rethrow;
+    } on FormatException catch (e) {
+      final message = '参考音无法处理：${e.message}';
+      _recordError(message);
+      throw TtsBackendException(message);
+    } on FileSystemException catch (e) {
+      final message = '参考音读取失败：${e.message}';
+      _recordError(message);
+      throw TtsBackendException(message);
     }
   }
 

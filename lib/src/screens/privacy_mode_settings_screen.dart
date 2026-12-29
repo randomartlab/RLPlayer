@@ -52,7 +52,31 @@ class PrivacyModeSettingsScreen extends StatelessWidget {
           ),
           const SizedBox(height: UiSpacing.medium),
           _TitleField(store: store, settings: settings),
-          const SizedBox(height: UiSpacing.large),
+          const SizedBox(height: UiSpacing.medium),
+          _DisguiseField(
+            label: '伪装艺术家',
+            helper: '留空则隐去艺术家；锁屏、通知栏同步生效',
+            value: settings.customArtist,
+            enabled: settings.enabled && settings.maskTitle,
+            onSubmitted: (v) => store.setCustomArtist(v.trim()),
+          ),
+          _DisguiseField(
+            label: '伪装专辑',
+            helper: '留空则不显示专辑',
+            value: settings.customAlbum,
+            enabled: settings.enabled && settings.maskTitle,
+            onSubmitted: (v) => store.setCustomAlbum(v.trim()),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: settings.enabled && settings.maskTitle
+                  ? store.resetDisguise
+                  : null,
+              child: const Text('一键恢复默认伪装'),
+            ),
+          ),
+          const SizedBox(height: UiSpacing.medium),
           Text(
             '说明：网络封面只在已下载到本地时才做模糊（边下载边糊会有"清晰封面闪一下"的'
             '窗口，那是漏洞不是性能问题）；没本地图时通知栏直接不显示封面。',
@@ -121,6 +145,64 @@ class _TitleFieldState extends State<_TitleField> {
           ],
         ),
       ],
+    );
+  }
+}
+
+class _DisguiseField extends StatefulWidget {
+  const _DisguiseField({
+    required this.label,
+    required this.helper,
+    required this.value,
+    required this.enabled,
+    required this.onSubmitted,
+  });
+
+  final String label;
+  final String helper;
+  final String value;
+  final bool enabled;
+  final ValueChanged<String> onSubmitted;
+
+  @override
+  State<_DisguiseField> createState() => _DisguiseFieldState();
+}
+
+class _DisguiseFieldState extends State<_DisguiseField> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.value,
+  );
+
+  @override
+  void didUpdateWidget(covariant _DisguiseField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 点「一键恢复默认伪装」后把输入框同步清空。
+    if (oldWidget.value != widget.value && _controller.text != widget.value) {
+      _controller.text = widget.value;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: TextField(
+        controller: _controller,
+        enabled: widget.enabled,
+        onSubmitted: widget.onSubmitted,
+        decoration: InputDecoration(
+          labelText: widget.label,
+          helperText: widget.helper,
+          border: const OutlineInputBorder(),
+          isDense: true,
+        ),
+      ),
     );
   }
 }

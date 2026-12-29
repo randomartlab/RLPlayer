@@ -1,5 +1,6 @@
 import '../widgets/storage_access_prompt.dart';
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -22,6 +23,9 @@ import 'folder_picker_screen.dart';
 import 'help_screen.dart';
 import 'lyric_style_sheet.dart';
 import 'privacy_mode_settings_screen.dart';
+import '../services/backup_service.dart';
+import '../services/cache_policy.dart';
+import 'tts_settings_screen.dart';
 import 'log_screen.dart';
 import 'mirror_management_screen.dart';
 import 'package:kiko_local/src/services/net_meta_service.dart';
@@ -207,6 +211,37 @@ class SettingsScreen extends StatelessWidget {
                   MaterialPageRoute<void>(
                     builder: (context) => const PrivacyModeSettingsScreen(),
                   ),
+                ),
+              ),
+              ListTile(
+                leading: _LeadingIcon(
+                  icon: Icons.record_voice_over_outlined,
+                  context: context,
+                ),
+                title: const Text('中文配音（TTS）'),
+                subtitle: const Text(
+                  '本机 VoiceBag HTTP 后端、原声压低程度与后端连通状态',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (context) => const TtsSettingsScreen(),
+                  ),
+                ),
+              ),
+              ListTile(
+                leading: _LeadingIcon(
+                  icon: Icons.history_toggle_off_outlined,
+                  context: context,
+                ),
+                title: const Text('启动时询问续播'),
+                subtitle: const Text(
+                  '冷启动恢复上次会话且进度在 5 秒之后时，先问「继续听 / 从头播放」；'
+                  '关掉则直接停在续播位置',
+                ),
+                trailing: Switch(
+                  value: prefs.resumePromptEnabled,
+                  onChanged: prefs.setResumePromptEnabled,
                 ),
               ),
               ListTile(
@@ -458,6 +493,39 @@ class SettingsScreen extends StatelessWidget {
                 subtitle: const Text('删除全部断点与播放记录（本地音频不受影响）'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => _confirmClearHistory(context),
+              ),
+              ListTile(
+                leading: _LeadingIcon(
+                  icon: Icons.upload_file_outlined,
+                  context: context,
+                ),
+                title: const Text('导出本地备份（.rlplayer）'),
+                subtitle: const Text(
+                  '偏好、进度、歌单、断点、译文偏移打包成一个文件；'
+                  '登录令牌等凭据不导出',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _exportBackupFlow(context),
+              ),
+              ListTile(
+                leading: _LeadingIcon(
+                  icon: Icons.download_for_offline_outlined,
+                  context: context,
+                ),
+                title: const Text('导入本地备份（.rlplayer）'),
+                subtitle: const Text('先校验魔数、版本与 SHA-256，通过才写回；导入后重启生效'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _importBackupFlow(context),
+              ),
+              ListTile(
+                leading: _LeadingIcon(
+                  icon: Icons.storage_outlined,
+                  context: context,
+                ),
+                title: const Text('封面缓存上限与保留期'),
+                subtitle: const Text('网络封面缓存：容量档位 / 保留天数 / 立即清理'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _cachePolicyFlow(context),
               ),
             ],
           ),
@@ -853,4 +921,184 @@ class _RootsManagerSheet extends StatelessWidget {
       ),
     );
   }
+}
+
+// ===================== v1.16：备份与缓存设置浮层 =====================
+
+String _fmtBytes(int bytes) {
+  if (bytes < 1024) return '$bytes B';
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+  return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
+}
+
+Future<void> _exportBackupFlow(BuildContext context) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  try {
+    final result = await BackupService.exportBackup();
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text(
+          '已导出 ${result.entryCount} 项到 ${result.path}',
+        ),
+        duration: const Duration(seconds: 5),
+      ),
+    );
+  } catch (e) {
+    messenger?.showSnackBar(
+      SnackBar(content: Text('导出失败：$e'), duration: const Duration(seconds: 4)),
+    );
+  }
+}
+
+Future<void> _importBackupFlow(BuildContext context) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final files = await BackupService.listBackups();
+  if (!context.mounted) return;
+  if (files.isEmpty) {
+    messenger?.showSnackBar(
+      const SnackBar(
+        content: Text('没有找到备份：先导出，或把 .rlplayer 放到 下载/RLPlayer/backups'),
+        duration: Duration(seconds: 4),
+      ),
+    );
+    return;
+  }
+  final picked = await showDialog<File>(
+    context: context,
+    builder: (ctx) => SimpleDialog(
+      title: const Text('选择要导入的备份'),
+      children: [
+        for (final f in files.take(20))
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(ctx).pop(f),
+            child: Text(f.path.split(Platform.pathSeparator).last),
+          ),
+      ],
+    ),
+  );
+  if (picked == null || !context.mounted) return;
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('确认导入这份备份？'),
+      content: Text(
+        '${picked.path}\n\n'
+        '会用备份里的偏好覆盖本机设置（凭据不受影响），导入后请重启应用。',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: const Text('导入'),
+        ),
+      ],
+    ),
+  );
+  if (confirmed != true) return;
+  try {
+    final count = await BackupService.importBackup(picked);
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text('已导入 $count 项，重启应用后生效'),
+        duration: const Duration(seconds: 4),
+      ),
+    );
+  } catch (e) {
+    messenger?.showSnackBar(
+      SnackBar(content: Text('导入失败：$e'), duration: const Duration(seconds: 4)),
+    );
+  }
+}
+
+Future<void> _cachePolicyFlow(BuildContext context) async {
+  final store = CachePolicyStore.instance;
+  await store.ready;
+  if (!context.mounted) return;
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setState) {
+        final maxMb = store.maxMb;
+        final days = store.retentionDays;
+        String label(int v, String unit, String zero) =>
+            v == 0 ? zero : '$v $unit';
+        return AlertDialog(
+          title: const Text('封面缓存上限与保留期'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('容量上限'),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final v in CachePolicyStore.maxMbChoices)
+                      ChoiceChip(
+                        label: Text(v == 0 ? '不限' : '$v MB'),
+                        selected: maxMb == v,
+                        onSelected: (_) async {
+                          await store.setMaxMb(v);
+                          setState(() {});
+                        },
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                const Text('保留期（超期文件先删）'),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final v in CachePolicyStore.retentionChoices)
+                      ChoiceChip(
+                        label: Text(label(v, '天', '永久')),
+                        selected: days == v,
+                        onSelected: (_) async {
+                          await store.setRetentionDays(v);
+                          setState(() {});
+                        },
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  '当前：${maxMb == 0 ? '不限' : '$maxMb MB'} / '
+                  '${label(days, '天', '永久')}。仅作用于网络封面缓存目录，'
+                  '不动本地音频、字幕库与下载文件。',
+                  style: Theme.of(ctx).textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                final result = await store.pruneNow();
+                if (!ctx.mounted) return;
+                ScaffoldMessenger.maybeOf(ctx)?.showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      '已清理 ${result.removedFiles} 个文件，释放 ${_fmtBytes(result.freedBytes)}，'
+                      '剩余 ${_fmtBytes(result.remainingBytes)}',
+                    ),
+                    duration: const Duration(seconds: 4),
+                  ),
+                );
+              },
+              child: const Text('立即清理'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('完成'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
 }

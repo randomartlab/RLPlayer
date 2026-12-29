@@ -5,9 +5,13 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform;
 import 'package:permission_handler/permission_handler.dart';
-import 'package:just_audio/just_audio.dart' show LoopMode, PlayerState;
+import 'package:just_audio/just_audio.dart' show AudioPlayer, LoopMode, PlayerState;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../services/privacy_mode.dart';
+import '../services/tts_service.dart';
+import '../services/tts_settings.dart';
 import '../services/screen_awake_service.dart';
 import '../services/audio_motion_controller.dart';
 import '../services/floating_lyric_service.dart';
@@ -149,6 +153,7 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
       handler.player.playerStateStream.listen((state) {
         _currentTrack = handler.currentTrack;
         _isPlaying = state.playing;
+        if (!state.playing) unawaited(stopTts());
         _syncScreenAwake();
         _syncSubtitles();
         _ensureDiskWatch();
@@ -170,14 +175,28 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
     _privacyUnlisten = () =>
         PrivacyModeStore.instance.removeListener(_onPrivacyChanged);
 
+    // 中文配音：设置页改的压低程度/后端地址要立刻生效。
+    TtsService.instance.applySettings(TtsSettingsStore.instance.current);
+    TtsSettingsStore.instance.addListener(_onTtsSettingsChanged);
+    _ttsSettingsUnlisten =
+        () => TtsSettingsStore.instance.removeListener(_onTtsSettingsChanged);
+    unawaited(TtsSettingsStore.instance.ready.then((_) {
+      if (_disposed) return;
+      TtsService.instance.applySettings(TtsSettingsStore.instance.current);
+      if (_ttsSpeaking) {
+        handler.setDuckFactor(TtsSettingsStore.instance.current.duckFactor);
+      }
+    }));
+
     // 生命周期：切后台/被挂起立即落断点（否则被系统杀掉丢最后几分钟进度）。
     WidgetsBinding.instance.addObserver(this);
     // 冷启动恢复上次播放会话（只摆好队列与进度，不自动开播）。
     unawaited(
-      handler.restoreSession().then((restored) {
+      handler.restoreSession().then((restored) async {
         if (restored) {
           _currentTrack = handler.currentTrack;
           _syncSubtitles();
+          unawaited(_maybeArmResumePrompt());
           notifyListeners();
         }
       }),
@@ -348,6 +367,212 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
     unawaited(
       floatingLyric.pushLyric(_isPlaying ? lyricController.activeText : null),
     );
+    _maybeSpeakActiveLine();
+  }
+
+  // ===================== 续播询问 v1.16 =====================
+
+  bool _resumePromptPending = false;
+  bool get resumePromptPending => _resumePromptPending;
+
+  /// 冷启动恢复会话后：偏好开着且进度 ≥5 秒（且离结尾 >5 秒）才摆出询问。
+  Future<void> _maybeArmResumePrompt() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final ask = prefs.getBool('pref_resume_prompt') ?? true;
+      if (!ask || _disposed) return;
+      final pos = handler.player.position;
+      final total = handler.player.duration;
+      if (pos < const Duration(seconds: 5)) return;
+      if (total != null && total - pos < const Duration(seconds: 5)) return;
+      _resumePromptPosition = pos;
+      _resumePromptPending = true;
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Duration _resumePromptPosition = Duration.zero;
+  Duration get resumePromptPosition => _resumePromptPosition;
+
+  /// 用户选择「继续听」：留在恢复的位置。
+  void acceptResumePrompt() {
+    if (!_resumePromptPending) return;
+    _resumePromptPending = false;
+    notifyListeners();
+  }
+
+  /// 用户选择「从头播放」：回 0 并关掉询问（是否开播由用户点播放）。
+  Future<void> restartFromBeginning() async {
+    _resumePromptPending = false;
+    await seek(Duration.zero);
+    if (!_disposed) notifyListeners();
+  }
+
+  // ===================== 中文配音（TTS）v1.16 =====================
+
+  /// 播放页的配音开关（会话级，不持久化）。
+  bool _ttsEnabled = false;
+  bool get ttsEnabled => _ttsEnabled;
+
+  /// 当前是否正在出声（duck 正在生效）。
+  bool _ttsSpeaking = false;
+  bool get ttsSpeaking => _ttsSpeaking;
+
+  /// 最近一次配音失败/停止的原因（UI 提示并自动恢复原声）。
+  String? _ttsNotice;
+  String? get ttsNotice => _ttsNotice;
+
+  /// 每次切句/关开关/暂停递增；合成回来发现 token 变了就直接丢弃，避免旧句盖新句。
+  int _ttsToken = 0;
+  int _ttsSpokenIndex = -1;
+  int _ttsSpokenTrack = -1;
+  AudioPlayer? _ttsAudio;
+  VoidCallback? _ttsSettingsUnlisten;
+
+  void _onTtsSettingsChanged() {
+    if (_disposed) return;
+    final settings = TtsSettingsStore.instance.current;
+    TtsService.instance.applySettings(settings);
+    if (_ttsSpeaking) handler.setDuckFactor(settings.duckFactor);
+    notifyListeners();
+  }
+
+  /// 一句该念什么：优先用该行译文（译文表按原文 trim 索引），没有译文回落原文。
+  String ttsTextForLine(String original) {
+    final map = lyricController.translationMap;
+    if (map != null && map.isNotEmpty) {
+      final translated = map[original] ?? map[original.trim()];
+      if (translated != null && translated.trim().isNotEmpty) {
+        return translated.trim();
+      }
+    }
+    return original.trim();
+  }
+
+  void _maybeSpeakActiveLine() {
+    if (!_ttsEnabled || !_isPlaying) return;
+    if (!lyricController.hasLyrics) return;
+    final index = lyricController.activeIndex;
+    if (index < 0) return;
+    final trackIdentity = _currentTrack?.id.hashCode ?? 0;
+    if (index == _ttsSpokenIndex && trackIdentity == _ttsSpokenTrack) return;
+    final lines = lyricController.lyrics?.lines;
+    if (lines == null || index >= lines.length) return;
+    final text = ttsTextForLine(lines[index].text);
+    _ttsSpokenIndex = index;
+    _ttsSpokenTrack = trackIdentity;
+    if (text.isEmpty) return; // 空行/纯音乐标记跳过，但占位避免反复触发。
+    unawaited(_speak(text));
+  }
+
+  Future<void> _speak(String text) async {
+    final token = ++_ttsToken;
+    _ttsNotice = null;
+    try {
+      final bytes = await TtsService.instance.synthesize(text);
+      if (_disposed || token != _ttsToken || !_ttsEnabled || !_isPlaying) {
+        return;
+      }
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/rlplayer_tts_line.wav');
+      await file.writeAsBytes(bytes, flush: true);
+      if (_disposed || token != _ttsToken || !_ttsEnabled || !_isPlaying) {
+        return;
+      }
+      final audio = _ttsAudio ??= AudioPlayer();
+      await audio.stop();
+      if (token != _ttsToken) return;
+      await audio.setFilePath(file.path);
+      if (token != _ttsToken) return;
+      _ttsSpeaking = true;
+      // 第四个乘子：只在配音真正出声时压低原声；合成本身的等待时间不压低。
+      handler.setDuckFactor(TtsSettingsStore.instance.current.duckFactor);
+      if (!_disposed) notifyListeners();
+      await audio.play();
+      if (token == _ttsToken) {
+        _ttsSpeaking = false;
+        handler.setDuckFactor(1.0);
+        if (!_disposed) notifyListeners();
+      }
+    } catch (e) {
+      if (token == _ttsToken && !_disposed) {
+        _ttsSpeaking = false;
+        handler.setDuckFactor(1.0); // 失败立刻恢复原声。
+        _ttsNotice = '配音失败，已恢复原声：$e';
+        notifyListeners();
+      }
+    }
+  }
+
+  /// 播放页开关。
+  Future<void> setTtsEnabled(bool enabled) async {
+    if (_ttsEnabled == enabled) return;
+    _ttsEnabled = enabled;
+    _ttsNotice = null;
+    if (!enabled) {
+      await stopTts();
+    } else {
+      _ttsSpokenIndex = -1;
+      TtsService.instance.applySettings(TtsSettingsStore.instance.current);
+      notifyListeners();
+      if (_isPlaying) {
+        unawaited(TtsService.instance.probe());
+        _maybeSpeakActiveLine();
+      }
+    }
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> toggleTts() => setTtsEnabled(!_ttsEnabled);
+
+  /// 立即停止配音并恢复原声（暂停、切歌、关闭开关都走这里）。
+  Future<void> stopTts() async {
+    _ttsToken++;
+    final wasSpeaking = _ttsSpeaking;
+    _ttsSpeaking = false;
+    _ttsSpokenIndex = -1;
+    handler.setDuckFactor(1.0);
+    try {
+      await _ttsAudio?.stop();
+    } catch (_) {}
+    if (wasSpeaking && !_disposed) notifyListeners();
+  }
+
+  // ===================== A–B 片段循环 v1.16 =====================
+
+  Duration? get abLoopStart => handler.abStart;
+  Duration? get abLoopEnd => handler.abEnd;
+  Duration? get abLoopPendingStart => handler.abPendingStart;
+  bool get abLoopActive => handler.abLoopActive;
+
+  /// 设 A 点（当前播放位置）；已有 B 点时若 A≥B 则清掉旧 B。
+  void markABStart() {
+    final pos = handler.player.position;
+    final end = handler.abEnd;
+    if (end != null && end - pos < const Duration(milliseconds: 500)) {
+      handler.setABLoop(pos, end + const Duration(milliseconds: 600));
+    } else if (end != null) {
+      handler.setABLoop(pos, end);
+    } else {
+      handler.setPendingABStart(pos);
+    }
+    notifyListeners();
+  }
+
+  void markABEnd() {
+    final start = handler.abStart;
+    final pos = handler.player.position;
+    if (start == null) return;
+    if (pos - start < const Duration(milliseconds: 500)) {
+      return;
+    }
+    handler.setABLoop(start, pos);
+    notifyListeners();
+  }
+
+  void clearABLoop() {
+    handler.clearABLoop();
+    notifyListeners();
   }
 
   AudioTrack? _currentTrack;
@@ -671,6 +896,10 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
     _subtitleLibrary?.removeListener(_onSubtitleLibraryChanged);
     WidgetsBinding.instance.removeObserver(this);
     _privacyUnlisten?.call();
+    _ttsSettingsUnlisten?.call();
+    _ttsToken++;
+    handler.setDuckFactor(1.0);
+    unawaited(_ttsAudio?.dispose());
     _sleepTimer?.cancel();
     _diskWatchTimer?.cancel();
     lyricController.removeListener(_onLyricLineChanged);

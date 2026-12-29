@@ -34,7 +34,7 @@ RLPlayer 是一个用 Flutter 写的同人音声 / ASMR 作品管理与播放器
 
 | 端 | 架构与系统要求 | 播放与界面 | 说明 |
 | --- | --- | --- | --- |
-| **Android（主端）** | Android 8.0+（API 26+），`arm64-v8a` 单架构 | just_audio（ExoPlayer / Media3 1.6.1）+ audio_service 后台播放；经典 / 玻璃两套底部导航；画面舞台随 PCM 律动 | 当前版本记录为 v1.15.0+4053；Release 提供签名 APK 与 SHA-256 |
+| **Android（主端）** | Android 8.0+（API 26+），`arm64-v8a` 单架构 | just_audio（ExoPlayer / Media3 1.6.1）+ audio_service 后台播放；经典 / 玻璃两套底部导航；画面舞台随 PCM 律动 | 当前版本记录为 v1.16.0+4054；Release 提供签名 APK 与 SHA-256 |
 | **macOS 桌面端** | Apple Silicon（`arm64`），macOS 带 libmpv 解码 | 共用全部业务代码；侧边导航、宽屏分栏、原生悬浮歌词、Apple 钥匙串、媒体快捷键、关闭窗口继续播放 | 已打包记录为 v1.11.9+2044（`tool/build-macos.sh` 构建）；之后的新功能（画面舞台、PCM 律动等）只验证了 Android |
 
 ---
@@ -45,14 +45,14 @@ RLPlayer 是一个用 Flutter 写的同人音声 / ASMR 作品管理与播放器
 
 前往 **[GitHub Releases 最新版](https://github.com/randomartlab/RLPlayer/releases/latest)** 下载当前版本：
 
-- `RLPlayer-v1.15.0-arm64-release.apk`（约 46.9 MB，包名 `dev.rlplayer.app`，签名 V2）
-- `RLPlayer-v1.15.0-arm64-release.apk.sha256`
+- `RLPlayer-v1.16.0-arm64-release.apk`（包名 `dev.rlplayer.app`，签名 V2）
+- `RLPlayer-v1.16.0-arm64-release.apk.sha256`
 
 ```bash
 # 校验（在下载目录执行）
-shasum -a 256 RLPlayer-v1.15.0-arm64-release.apk
+shasum -a 256 RLPlayer-v1.16.0-arm64-release.apk
 # 对比 .sha256 文件内容，应一致
-adb install -r RLPlayer-v1.15.0-arm64-release.apk
+adb install -r RLPlayer-v1.16.0-arm64-release.apk
 ```
 
 - 覆盖安装兼容上一版本（同签名）；首次安装 Android 会要求「所有文件访问权限」，这是为了扫描你选择的音频根目录。
@@ -76,6 +76,7 @@ macOS 版是独立安装：需重新选择本机音频目录、导入字幕并�
 
 | 版本 | 构建 | 主题 | 主要变化 |
 | --- | --- | --- | --- |
+| **v1.16.0** | 4054 | 中文配音 TTS 与小件 | 中文配音（VoiceBag 本机 HTTP 后端、原声压低滑杆 0–100%、播放页配音开关 + 逐句朗读译文/原文、失败即还原）；A–B 循环、续播询问、锁屏伪装自定义作者/专辑、封面缓存上限与保留期、`.rlplayer` 单机备份导出导入 |
 | **v1.15.0** | 4053 | 播放页手势 | 画面槽位（封面 / 插画）支持双指捏合 1–4 倍放大 + 放大后单指拖动看局部；放大时屏蔽外层「封面↔歌词」翻页；切页 / 换作品 / 点当前圆点回归原大；律动、调色、光晕叠加不丢 |
 | **v1.14.4** | 4052 | 律动修复 | 切到插画后触发律动会被弹回封面：包络层改为恒定结构（Transform + ColorFiltered 永远存在），PageView 不再被重建 |
 | **v1.14.3** | 4051 | 封面律动（PCM） | 播放引擎解码后的真实 PCM 三通；彻底退役 Visualizer 与录音权限；9 种动效基元、9 个内置预设、灵敏度与强度可调；静音 / 纯音 / 垫音不误触发 |
@@ -198,7 +199,7 @@ bash tool/build-macos.sh   # 产物 dist/RLPlayer.app
 flutter test --no-pub
 ```
 
-最近一次全量记录（v1.15.0，2026-12-27，见 `docs/` 内 PCM 计划 §16）：**699 通过 / 6 跳过 / 0 失败**；`dart analyze lib test` 0 error、0 warning。
+最近一次全量记录（v1.16.0，2026-12-29）：**731 通过 / 6 跳过 / 0 失败**；`dart analyze lib test` 0 error、0 warning。
 
 ---
 

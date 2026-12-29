@@ -42,7 +42,33 @@ class QuietAudio extends ChangeNotifier implements AudioPlayerProvider {
   @override
   bool get isPlaying => false;
   @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+    @override
+  String? get ttsNotice => null;
+  @override
+  bool get resumePromptPending => false;
+  @override
+  Duration get resumePromptPosition => Duration.zero;
+  @override
+  bool get abLoopActive => false;
+  @override
+  Duration? get abLoopPendingStart => null;
+  @override
+  bool get ttsEnabled => false;
+  @override
+  bool get ttsSpeaking => false;
+  @override
+  Future<void> restartFromBeginning() async {}
+  @override
+  void acceptResumePrompt() {}
+  @override
+  void clearABLoop() {}
+  @override
+  void markABStart() {}
+  @override
+  void markABEnd() {}
+  @override
+  Future<void> toggleTts() async {}
+dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class RecordingAudio extends ChangeNotifier implements AudioPlayerProvider {
@@ -63,7 +89,33 @@ class RecordingAudio extends ChangeNotifier implements AudioPlayerProvider {
   }
 
   @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+    @override
+  String? get ttsNotice => null;
+  @override
+  bool get resumePromptPending => false;
+  @override
+  Duration get resumePromptPosition => Duration.zero;
+  @override
+  bool get abLoopActive => false;
+  @override
+  Duration? get abLoopPendingStart => null;
+  @override
+  bool get ttsEnabled => false;
+  @override
+  bool get ttsSpeaking => false;
+  @override
+  Future<void> restartFromBeginning() async {}
+  @override
+  void acceptResumePrompt() {}
+  @override
+  void clearABLoop() {}
+  @override
+  void markABStart() {}
+  @override
+  void markABEnd() {}
+  @override
+  Future<void> toggleTts() async {}
+dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 double _contentOffset(

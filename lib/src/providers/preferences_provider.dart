@@ -8,6 +8,7 @@ class PreferencesProvider extends ChangeNotifier {
   static const _wifiOnlyKey = 'pref_wifi_only';
   static const _subtitleDefaultKey = 'pref_subtitle_default';
   static const _dlsiteProxyKey = 'pref_dlsite_proxy';
+  static const _resumePromptKey = 'pref_resume_prompt';
 
   /// 整篇翻译完成后自动把双语字幕存进字幕库（T-B02）。
   static const _autoSaveTranslationKey = 'pref_auto_save_translation';
@@ -15,6 +16,9 @@ class PreferencesProvider extends ChangeNotifier {
   bool _metaEnabled = true;
   bool _wifiOnly = false;
   bool _subtitleDefault = false;
+
+  /// 冷启动恢复会话时是否先问「继续听 / 从头播放」（默认开）。
+  bool _resumePromptEnabled = true;
 
   /// 翻译后自动存双语字幕进字幕库。**默认关**：整篇翻译会往库里写文件，
   /// 默认开着等于用户点一下就悄悄改了库内容，这种写入要显式开。
@@ -28,6 +32,7 @@ class PreferencesProvider extends ChangeNotifier {
   bool get metaEnabled => _metaEnabled;
   bool get wifiOnly => _wifiOnly;
   bool get subtitleDefault => _subtitleDefault;
+  bool get resumePromptEnabled => _resumePromptEnabled;
   bool get autoSaveTranslation => _autoSaveTranslation;
   String get dlsiteProxy => _dlsiteProxy;
 
@@ -52,6 +57,7 @@ class PreferencesProvider extends ChangeNotifier {
     _subtitleDefault = prefs.getBool(_subtitleDefaultKey) ?? false;
     _autoSaveTranslation = prefs.getBool(_autoSaveTranslationKey) ?? false;
     _dlsiteProxy = prefs.getString(_dlsiteProxyKey) ?? '';
+    _resumePromptEnabled = prefs.getBool(_resumePromptKey) ?? true;
     notifyListeners();
   }
 
@@ -87,6 +93,13 @@ class PreferencesProvider extends ChangeNotifier {
     _changedLocally = true;
     await ScreenAwakeService.setEnabled(v);
     notifyListeners();
+  }
+
+  Future<void> setResumePromptEnabled(bool v) async {
+    _changedLocally = true;
+    _resumePromptEnabled = v;
+    notifyListeners();
+    (await SharedPreferences.getInstance()).setBool(_resumePromptKey, v);
   }
 
   Future<void> setAutoSaveTranslation(bool v) async {

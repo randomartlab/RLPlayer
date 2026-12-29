@@ -108,6 +108,33 @@ class _FakeAudio extends ChangeNotifier implements AudioPlayerProvider {
   @override
   Future<void> cycleLoopMode() async {}
   @override
+    // v1.16 新增：TTS / A–B 循环 / 续播询问默认关闭态。
+  @override
+  String? get ttsNotice => null;
+  @override
+  bool get resumePromptPending => false;
+  @override
+  Duration get resumePromptPosition => Duration.zero;
+  @override
+  bool get abLoopActive => false;
+  @override
+  Duration? get abLoopPendingStart => null;
+  @override
+  bool get ttsEnabled => false;
+  @override
+  bool get ttsSpeaking => false;
+  @override
+  Future<void> restartFromBeginning() async {}
+  @override
+  void acceptResumePrompt() {}
+  @override
+  void clearABLoop() {}
+  @override
+  void markABStart() {}
+  @override
+  void markABEnd() {}
+  @override
+  Future<void> toggleTts() async {}
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 

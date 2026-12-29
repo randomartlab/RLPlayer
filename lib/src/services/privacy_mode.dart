@@ -18,6 +18,8 @@ class PrivacyModeSettings {
     this.blurCover = true,
     this.maskTitle = true,
     this.customTitle = defaultTitle,
+    this.customArtist = '',
+    this.customAlbum = '',
   });
 
   static const String defaultTitle = '音频';
@@ -30,6 +32,25 @@ class PrivacyModeSettings {
   /// 是否把标题换成占位文本（通知栏与锁屏同时生效）。
   final bool maskTitle;
   final String customTitle;
+
+  /// 锁屏/通知栏伪装用的艺术家与专辑名（v1.16 锁屏伪装）。
+  /// 留空时艺术家隐藏、专辑回落默认；非空且总开关+替换标题开启时生效。
+  final String customArtist;
+  final String customAlbum;
+
+  /// 生效的伪装艺术家：null = 不替换（显示曲目原艺术家）；空串 = 隐去（通知栏第二行留空）。
+  String? artistOverride() {
+    if (!enabled || !maskTitle) return null;
+    final v = customArtist.trim();
+    return v.isEmpty ? '' : v;
+  }
+
+  /// 生效的伪装专辑：null = 不替换。
+  String? albumOverride() {
+    if (!enabled || !maskTitle) return null;
+    final v = customAlbum.trim();
+    return v.isEmpty ? null : v;
+  }
 
   /// 生效的标题：只有总开关开且勾了替换才换。
   String? titleOverride() => (enabled && maskTitle) ? _effectiveTitle : null;
@@ -50,11 +71,15 @@ class PrivacyModeSettings {
     bool? blurCover,
     bool? maskTitle,
     String? customTitle,
+    String? customArtist,
+    String? customAlbum,
   }) => PrivacyModeSettings(
     enabled: enabled ?? this.enabled,
     blurCover: blurCover ?? this.blurCover,
     maskTitle: maskTitle ?? this.maskTitle,
     customTitle: customTitle ?? this.customTitle,
+    customArtist: customArtist ?? this.customArtist,
+    customAlbum: customAlbum ?? this.customAlbum,
   );
 }
 
@@ -64,6 +89,8 @@ class PrivacyModeStore extends ChangeNotifier {
   static const _blurKey = 'privacy_blur_cover';
   static const _maskKey = 'privacy_mask_title';
   static const _titleKey = 'privacy_custom_title';
+  static const _artistKey = 'privacy_custom_artist';
+  static const _albumKey = 'privacy_custom_album';
 
   static final PrivacyModeStore instance = PrivacyModeStore._();
 
@@ -102,6 +129,8 @@ class PrivacyModeStore extends ChangeNotifier {
     await prefs.setBool(_blurKey, next.blurCover);
     await prefs.setBool(_maskKey, next.maskTitle);
     await prefs.setString(_titleKey, next.customTitle);
+    await prefs.setString(_artistKey, next.customArtist);
+    await prefs.setString(_albumKey, next.customAlbum);
   }
 
   Future<void> setEnabled(bool v) => _apply(_settings.copyWith(enabled: v));
@@ -110,9 +139,23 @@ class PrivacyModeStore extends ChangeNotifier {
   Future<void> setCustomTitle(String v) =>
       _apply(_settings.copyWith(customTitle: v));
 
+  Future<void> setCustomArtist(String v) =>
+      _apply(_settings.copyWith(customArtist: v));
+  Future<void> setCustomAlbum(String v) =>
+      _apply(_settings.copyWith(customAlbum: v));
+
   /// 只恢复默认标题，不动其它三项（"恢复默认"按钮语义）。
   Future<void> resetTitle() =>
       _apply(_settings.copyWith(customTitle: PrivacyModeSettings.defaultTitle));
+
+  /// 一键恢复默认伪装（标题/艺术家/专辑），不动总开关与模糊封面。
+  Future<void> resetDisguise() => _apply(
+    _settings.copyWith(
+      customTitle: PrivacyModeSettings.defaultTitle,
+      customArtist: '',
+      customAlbum: '',
+    ),
+  );
 
   @visibleForTesting
   void debugReset() {

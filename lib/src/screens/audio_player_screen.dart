@@ -187,6 +187,7 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen>
     _prefSubtitleDefault = context.read<PreferencesProvider>().subtitleDefault;
     if (_prefSubtitleDefault) _showLyrics = true;
     final audio = context.read<AudioPlayerProvider>();
+    _audioRef = audio;
     _duration = audio.duration;
     _position = audio.handler.player.position;
     _positionSub = audio.positionStream.listen((position) {
@@ -201,6 +202,108 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen>
         }
       }),
     );
+    _lastTtsNotice = audio.ttsNotice;
+    audio.addListener(_onTtsNoticeChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowResumePrompt());
+  }
+
+  String? _lastTtsNotice;
+  AudioPlayerProvider? _audioRef;
+
+  /// 配音失败时弹一条提示（原声已由 provider 恢复）。
+  void _onTtsNoticeChanged() {
+    if (!mounted) return;
+    final audio = context.read<AudioPlayerProvider>();
+    final notice = audio.ttsNotice;
+    if (notice == null || notice == _lastTtsNotice) return;
+    _lastTtsNotice = notice;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text(notice), duration: const Duration(seconds: 3)),
+    );
+  }
+
+  /// 冷启动恢复会话后询问「继续播放 / 从头播放」。
+  Future<void> _maybeShowResumePrompt() async {
+    if (!mounted) return;
+    final audio = context.read<AudioPlayerProvider>();
+    if (!audio.resumePromptPending) return;
+    final position = audio.resumePromptPosition;
+    final title = audio.currentTrack?.title ?? '上次的音频';
+    final minutes = position.inMinutes;
+    final seconds = position.inSeconds % 60;
+    final where = '$minutes:${seconds.toString().padLeft(2, '0')}';
+    final chose = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('继续上次播放？'),
+        content: Text('「$title」上次听到 $where。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('restart'),
+            child: const Text('从头播放'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop('continue'),
+            child: const Text('继续听'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (chose == 'restart') {
+      await audio.restartFromBeginning();
+    } else {
+      audio.acceptResumePrompt();
+    }
+  }
+
+  Future<void> _handleAbLoopTap(AudioPlayerProvider audio) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (audio.abLoopActive) {
+      audio.clearABLoop();
+      messenger?.showSnackBar(
+        const SnackBar(content: Text('已清除 A–B 循环'), duration: Duration(seconds: 2)),
+      );
+      return;
+    }
+    if (audio.abLoopPendingStart == null) {
+      audio.markABStart();
+      final a = audio.abLoopPendingStart ?? Duration.zero;
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(
+            'A 点已设在 ${_fmtDuration(a)}，播到想要的位置再点一次设 B 点',
+          ),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+    audio.markABEnd();
+    if (audio.abLoopActive) {
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(
+            'A–B 循环：${_fmtDuration(audio.abLoopStart!)} → ${_fmtDuration(audio.abLoopEnd!)}',
+          ),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } else {
+      messenger?.showSnackBar(
+        const SnackBar(
+          content: Text('B 点离 A 点太近（至少 0.5 秒），换个位置再点'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  static String _fmtDuration(Duration d) {
+    final m = d.inMinutes;
+    final s = d.inSeconds % 60;
+    return '$m:${s.toString().padLeft(2, '0')}';
   }
 
   @override
@@ -339,6 +442,7 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen>
 
   @override
   void dispose() {
+    _audioRef?.removeListener(_onTtsNoticeChanged);
     _controlsOpacity.dispose();
     _controlsFocus.dispose();
     _immersiveExitFocus.dispose();
@@ -1051,6 +1155,35 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen>
                     iconSize: UiIconSize.standard,
                     tooltip: '睡眠定时',
                     onPressed: () => showSleepTimerSheet(context),
+                  ),
+                  // 中文配音总开关（v1.16）：开启后逐句朗读该行译文（无译文用原文）。
+                  IconButton(
+                    icon: Icon(
+                      audio.ttsSpeaking
+                          ? Icons.graphic_eq
+                          : Icons.record_voice_over_outlined,
+                      color: audio.ttsEnabled
+                          ? Theme.of(context).colorScheme.primary
+                          : null,
+                    ),
+                    iconSize: UiIconSize.standard,
+                    tooltip: audio.ttsEnabled ? '关闭中文配音' : '开启中文配音',
+                    onPressed: () => audio.toggleTts(),
+                  ),
+                  // A–B 片段循环：第一次点设 A，第二次点设 B，再点清除。
+                  IconButton(
+                    icon: Icon(
+                      Icons.sync,
+                      color: audio.abLoopActive
+                          ? Theme.of(context).colorScheme.primary
+                          : null,
+                    ),
+                    iconSize: UiIconSize.standard,
+                    tooltip: audio.abLoopActive
+                        ? '清除 A–B 循环'
+                        : (audio.abLoopPendingStart != null ? '设 B 点' : '设 A 点（A–B 循环）'),
+                    onPressed: () => _handleAbLoopTap(audio),
+                    onLongPress: audio.abLoopActive ? audio.clearABLoop : null,
                   ),
                 ],
               ),

@@ -19,7 +19,11 @@ MediaItem protectedMediaItem(
 }) => MediaItem(
   id: track.id,
   title: privacy.titleOverride() ?? track.title,
-  artist: privacy.hidesArtist ? null : track.artist,
+  // 锁屏伪装：替换标题开启时，艺术家/专辑按自定义值输出；艺术家留空就隐去。
+  artist: privacy.hidesArtist
+      ? (privacy.artistOverride()!.isEmpty ? null : privacy.artistOverride())
+      : track.artist,
+  album: privacy.albumOverride(),
   artUri: privacy.coverShouldBlur
       ? processedArtwork
       : (track.artworkPath?.isNotEmpty == true
@@ -90,6 +94,8 @@ class AudioPlayerHandler extends BaseAudioHandler {
         flushSession();
       }
     });
+    // A–B 片段循环：越过终点即回跳到 A 点（循环逻辑只在 Dart 层）。
+    _player.positionStream.listen(_onPositionTick);
     // 注：just_audio 无 seek 事件流可订阅；seek 后的断点落盘在
     // [seek] 覆写里做，暂停/后台另有生命周期钩子兜。
   }
@@ -124,9 +130,61 @@ class AudioPlayerHandler extends BaseAudioHandler {
   /// completed 事件防重入（抖动会连跳两首）。
   bool _handlingTrackCompletion = false;
 
-  /// 输出电平：用户音量 × 睡眠淡出系数。
+  /// 输出电平：用户音量 × 睡眠淡出系数 × 配音压低系数（第四个乘子）。
   double _userVolume = 1.0;
   double _fadeFactor = 1.0;
+  double _duckFactor = 1.0;
+
+  /// A–B 片段循环的两端（null = 未启用）。
+  Duration? _abStart;
+  Duration? _abEnd;
+  bool _abSeeking = false;
+
+  /// 只标了 A 点、还没标 B 点时的暂存起点。
+  Duration? _abPendingStart;
+
+  Duration? get abStart => _abStart;
+  Duration? get abEnd => _abEnd;
+  Duration? get abPendingStart => _abPendingStart;
+  bool get abLoopActive => _abStart != null && _abEnd != null;
+
+  /// 只标 A 点：清掉旧区间，记住暂存起点等 B 点。
+  void setPendingABStart(Duration start) {
+    _abPendingStart = start;
+    _abStart = null;
+    _abEnd = null;
+    _abSeeking = false;
+  }
+
+  /// 设置 A–B 循环区间；要求 end 比 start 至少晚 500ms，否则返回 false。
+  bool setABLoop(Duration start, Duration end) {
+    if (end - start < const Duration(milliseconds: 500)) return false;
+    _abPendingStart = null;
+    _abStart = start;
+    _abEnd = end;
+    return true;
+  }
+
+  void clearABLoop() {
+    _abPendingStart = null;
+    _abStart = null;
+    _abEnd = null;
+    _abSeeking = false;
+  }
+
+  void _onPositionTick(Duration position) {
+    final start = _abStart;
+    final end = _abEnd;
+    if (start == null || end == null || _abSeeking) return;
+    if (position >= end) {
+      _abSeeking = true;
+      unawaited(
+        _player.seek(start).whenComplete(() {
+          _abSeeking = false;
+        }),
+      );
+    }
+  }
 
   /// 显式配置音频会话（部分模拟器需要明确的 usage 路由才创建 AudioTrack）。
   Future<void> _configureAudioSession() async {
@@ -162,6 +220,20 @@ class AudioPlayerHandler extends BaseAudioHandler {
     await _applyOutputLevel();
   }
 
+  /// 配音压低系数（F10/F11）：1.0 = 原声不压低；0.0 = 原声静音。
+  ///
+  /// 只作为第四个乘子挂在 [_applyOutputLevel]，不改用户音量 / 增益 / 淡出。
+  /// 只有在配音出声期间调用方才会把它设成 1-压低程度；关闭配音、出错、
+  /// 暂停、切歌、句末一律恢复 1.0。
+  Future<void> setDuckFactor(double factor) async {
+    final next = factor.clamp(0.0, 1.0).toDouble();
+    if ((next - _duckFactor).abs() < 0.0001) return;
+    _duckFactor = next;
+    await _applyOutputLevel();
+  }
+
+  double get duckFactor => _duckFactor;
+
   Future<void> _applyOutputLevel() async {
     final enhancer = _enhancer;
     if (enhancer != null) {
@@ -173,8 +245,8 @@ class AudioPlayerHandler extends BaseAudioHandler {
       }
     }
     final volume = _gainDb < 0 || Platform.isMacOS
-        ? _userVolume * _pow10(_gainDb / 20) * _fadeFactor
-        : _userVolume * _fadeFactor;
+        ? _userVolume * _pow10(_gainDb / 20) * _fadeFactor * _duckFactor
+        : _userVolume * _fadeFactor * _duckFactor;
     await _player.setVolume(volume.clamp(0.0, Platform.isMacOS ? 4.0 : 1.0));
   }
 
@@ -456,6 +528,8 @@ class AudioPlayerHandler extends BaseAudioHandler {
     _notifyPlaybackState();
     try {
       _currentIndex = index;
+      // 切曲即作废旧曲的 A–B 区间（区间属于某一首，不跟着下一首走）。
+      clearABLoop();
       final track = _queue[index];
       // 换曲先清掉上一首的隐私封面，并把通知栏重发一次：否则新曲的
       // 标题已经换了、封面还是上一首糊过的那张（audio_service 不刷新

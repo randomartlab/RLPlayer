@@ -2,6 +2,24 @@
 
 All notable changes to RLPlayer. Versions follow `MAJOR.MINOR.PATCH+BUILD` (`pubspec.yaml` and `lib/src/utils/app_constants.dart` are kept in sync by `test/app_version_test.dart`).
 
+## [1.16.0] — 2026-12-29 · build 4054
+
+### Added
+- **中文配音（TTS）v1**：新设置子页「中文配音（TTS）」（`screens/tts_settings_screen.dart`）+ `services/tts_backend.dart` / `tts_settings.dart` / `tts_service.dart`。唯一启用后端 VoiceBag 本机 HTTP（`GET /health` 探测、`POST /tts` 取 WAV）；Pokka Mini 与 ZipVoice 仅作未启用占位。原声压低滑杆 0–100%（默认 90%），经播放内核第四个乘子 `duckFactor` 生效，只在配音出声时压低，关闭/失败立即还原。
+- 播放页控制行新增配音开关（`ttsEnabled` / `ttsSpeaking`）与 A–B 循环按钮：点按依次设 A → 设 B（间隔 ≥0.5 s 才生效）→ 清除，长按清除；播到 B 点回到 A 点。
+- 续播询问：恢复上次会话后弹「继续上次播放？」（从头播放 / 继续听），仅在位置 ≥5 s 且距结尾 ≥5 s 时出现；设置「启动时询问续播」可关。
+- 锁屏伪装扩展：自定义伪装艺术家 / 专辑（留空时隐去艺术家），隐私设置页新增「一键恢复默认伪装」。
+- 封面网络缓存容量上限与保留期（默认 200 MB / 30 天，0 = 不限），设置页可立即清理（先删过期再按最旧删到不超上限）。
+- 单机备份 `.rlplayer`：`RLPB1` 魔数 + SHA-256 + gzip(JSON)，导出/导入 SharedPreferences；token/secret/password/cookie/credential/auth 类键一律不导出不导入。设置页「数据与历史」提供导出/导入入口。
+- `test/tts_v116_test.dart`：TTS 设置/后端（正常、非 2xx、JSON 错体、空音频、连接异常）、备份编解码（魔数/摘要/版本/凭据过滤）、缓存清理、隐私伪装覆盖逻辑共 32 例。
+
+### Changed
+- 版本升至 `1.16.0+4054`（`pubspec.yaml` 与 `app_constants.dart` 同步）。
+- 更新现有 widget 测试假件补齐 v1.16 新增的音频接口默认值。
+
+### Notes / 未验证
+- VoiceBag 的 HTTP 契约按 `plans/019` 设计实现，**尚未**与真实 VoiceBag App 真机联调；A–B 循环、ducking、续播询问只经单测/静态检查，未做真机听感验证。
+
 ## [1.15.0] — 2026-12-27 · build 4053
 
 ### Added

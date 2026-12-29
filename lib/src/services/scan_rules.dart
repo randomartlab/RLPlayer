@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:charset/charset.dart' as charset;
+import 'subtitle_matcher.dart';
 
 /// 本地识别引擎的纯逻辑规则层（PRD §5.9）。
 ///
@@ -17,6 +18,8 @@ const Set<String> audioExtensions = {
   '.aac', // 无损/有损常见（实机反馈）。
   '.wma',
   '.aiff',
+  '.aif',
+  '.m4b',
   '.tak',
 };
 
@@ -26,11 +29,25 @@ const Set<String> audioExtensions = {
 /// 此前这些文件即便和音轨同名也不会被关联，用户看到的是"无字幕"。
 const String lyricExtension = '.lrc';
 const Set<String> subtitleExtensions = {
-  '.vtt', '.srt', '.ass', '.ssa', '.sbv', '.ttml'
+  '.vtt',
+  '.srt',
+  '.ass',
+  '.ssa',
+  '.sbv',
+  '.ttml',
+  '.lyric',
 };
 
 /// 封面图片扩展名。
-const Set<String> imageExtensions = {'.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.avif'};
+const Set<String> imageExtensions = {
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.webp',
+  '.gif',
+  '.bmp',
+  '.avif',
+};
 
 /// 主文件夹自动识别（T-F09，移植 kikoflu `identifyMainFolder` 思路）。
 ///
@@ -66,8 +83,9 @@ String? identifyMainFolderFrom<T>(
     ..sort((a, b) {
       final byAudio = b.value.compareTo(a.value);
       if (byAudio != 0) return byAudio;
-      final byCaption =
-          (captionCount[b.key] ?? 0).compareTo(captionCount[a.key] ?? 0);
+      final byCaption = (captionCount[b.key] ?? 0).compareTo(
+        captionCount[a.key] ?? 0,
+      );
       if (byCaption != 0) return byCaption;
       // 显式按首次出现顺序决胜：Dart 的 List.sort 不保证稳定，
       // 不能依赖"并列时保留原序"。
@@ -151,8 +169,20 @@ enum FileClass { audio, lyric, subtitle, image, metadata, video, other }
 
 /// 视频文件扩展名（视频音声作品入库，2026-09-05）。
 const videoExtensions = <String>{
-  '.mp4', '.m4v', '.mkv', '.webm', '.mov', '.avi', '.wmv', '.flv', '.ts',
-  '.m2ts', '.3gp', '.ogv', '.mpg', '.mpeg',
+  '.mp4',
+  '.m4v',
+  '.mkv',
+  '.webm',
+  '.mov',
+  '.avi',
+  '.wmv',
+  '.flv',
+  '.ts',
+  '.m2ts',
+  '.3gp',
+  '.ogv',
+  '.mpg',
+  '.mpeg',
 };
 
 /// 文件分类（按扩展名；隐藏文件调用方自行过滤）。
@@ -232,8 +262,7 @@ int compareNatural(String a, String b) {
 ///
 /// 输入同一目录内的音频名与歌词/字幕名（均含扩展名），
 /// 返回 音频名 → 关联文件名 的映射：
-/// - 第一优先：完全同名（不含扩展名）；
-/// - 第二优先：目录内音频唯一且歌词/字幕唯一（单音轨文件夹常见形态）。
+/// 使用统一基础名与路径候选排序，唯一数量不构成关联依据。
 Map<String, String> associateSameName(
   List<String> audioFileNames,
   List<String> sidecarFileNames,
@@ -242,24 +271,20 @@ Map<String, String> associateSameName(
   if (audioFileNames.isEmpty || sidecarFileNames.isEmpty) return result;
 
   // 第一优先：完全同名。
-  final sidecarByBase = <String, String>{
-    for (final name in sidecarFileNames) trackDisplayName(name): name,
-  };
-  final unmatched = <String>[];
   for (final audio in audioFileNames) {
-    final sidecar = sidecarByBase[trackDisplayName(audio)];
+    final sidecar = matchSubtitlePath(
+      audio,
+      sidecarFileNames,
+      pathOf: (s) => s,
+      audioPaths: audioFileNames,
+    );
     if (sidecar != null) {
       result[audio] = sidecar;
-    } else {
-      unmatched.add(audio);
     }
   }
-  if (unmatched.isEmpty) return result;
 
-  // 第二优先：唯一音频 ↔ 唯一旁车文件。
-  if (audioFileNames.length == 1 && sidecarFileNames.length == 1) {
-    result[audioFileNames.first] = sidecarFileNames.first;
-  }
+  // A one-track folder can still hold an unrelated readme or another edit's
+  // caption. Count alone is never evidence of content identity.
   return result;
 }
 
@@ -312,16 +337,22 @@ bool _hasImageMagic(String path) {
     if (bytes.length < 12) return false;
     if (bytes[0] == 0xFF && bytes[1] == 0xD8) return true; // JPEG
     if (bytes[0] == 0x89 && bytes[1] == 0x50) return true; // PNG
-    if (bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46) return true; // GIF
+    if (bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46)
+      return true; // GIF
     if (bytes[0] == 0x42 && bytes[1] == 0x4D) return true; // BMP
     if (bytes.length > 12 &&
-        bytes[8] == 0x57 && bytes[9] == 0x45 && bytes[10] == 0x42 &&
-        bytes[11] == 0x50) return true; // WEBP（RIFF....WEBP）
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x45 &&
+        bytes[10] == 0x42 &&
+        bytes[11] == 0x50)
+      return true; // WEBP（RIFF....WEBP）
     return false;
   } catch (_) {
     return false;
   } finally {
-    try { raf?.closeSync(); } catch (_) {}
+    try {
+      raf?.closeSync();
+    } catch (_) {}
   }
 }
 
@@ -333,6 +364,7 @@ int _coverPriorityCompare(CoverCandidate a, CoverCandidate b) {
     if (c.sameNameAsAudio) return 2;
     return 3;
   }
+
   final la = level(a), lb = level(b);
   if (la != lb) return la.compareTo(lb);
   final depth = a.depth.compareTo(b.depth);
@@ -341,11 +373,23 @@ int _coverPriorityCompare(CoverCandidate a, CoverCandidate b) {
   return b.sizeBytes.compareTo(a.sizeBytes);
 }
 
-/// 文本编码嗅探：UTF-8 → Shift-JIS / GBK 评分选优（PRD §5.9.2）。
+/// 文本编码嗅探：带 BOM 的 UTF-16 → UTF-8 → Shift-JIS / GBK 评分选优。
 ///
 /// 返回解码后的文本；无法产出有效文本时返回 null，
 /// 调用方标记"编码未知"。
 String? decodeTextWithFallback(List<int> bytes) {
+  if (bytes.length >= 2 &&
+      ((bytes[0] == 0xff && bytes[1] == 0xfe) ||
+          (bytes[0] == 0xfe && bytes[1] == 0xff))) {
+    if (bytes.length.isOdd) return null;
+    final little = bytes[0] == 0xff;
+    return String.fromCharCodes([
+      for (var i = 2; i < bytes.length; i += 2)
+        little
+            ? bytes[i] | (bytes[i + 1] << 8)
+            : (bytes[i] << 8) | bytes[i + 1],
+    ]);
+  }
   // 1. 严格 UTF-8。
   try {
     return utf8.decode(bytes);

@@ -58,9 +58,11 @@ abstract final class CoverBlur {
   }
 
   @visibleForTesting
-  static Uint8List? blurBytesForTest(List<int> bytes,
-          {int maxEdge = _maxEdge, int radius = _radius}) =>
-      _blurBytes(_BlurJob(bytes, maxEdge, radius));
+  static Uint8List? blurBytesForTest(
+    List<int> bytes, {
+    int maxEdge = _maxEdge,
+    int radius = _radius,
+  }) => _blurBytes(_BlurJob(bytes, maxEdge, radius));
 
   /// 缓存清空（测试与"重新登录换库"时用）。
   ///

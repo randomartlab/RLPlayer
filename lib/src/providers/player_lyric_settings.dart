@@ -38,16 +38,15 @@ class PlayerLyricSettings {
     double? fullActiveFontSize,
     double? fullInactiveFontSize,
     double? fullLineHeight,
-  }) =>
-      PlayerLyricSettings(
-        miniFontSize: miniFontSize ?? this.miniFontSize,
-        miniLineHeight: miniLineHeight ?? this.miniLineHeight,
-        smallFontSize: smallFontSize ?? this.smallFontSize,
-        smallLineHeight: smallLineHeight ?? this.smallLineHeight,
-        fullActiveFontSize: fullActiveFontSize ?? this.fullActiveFontSize,
-        fullInactiveFontSize: fullInactiveFontSize ?? this.fullInactiveFontSize,
-        fullLineHeight: fullLineHeight ?? this.fullLineHeight,
-      );
+  }) => PlayerLyricSettings(
+    miniFontSize: miniFontSize ?? this.miniFontSize,
+    miniLineHeight: miniLineHeight ?? this.miniLineHeight,
+    smallFontSize: smallFontSize ?? this.smallFontSize,
+    smallLineHeight: smallLineHeight ?? this.smallLineHeight,
+    fullActiveFontSize: fullActiveFontSize ?? this.fullActiveFontSize,
+    fullInactiveFontSize: fullInactiveFontSize ?? this.fullInactiveFontSize,
+    fullLineHeight: fullLineHeight ?? this.fullLineHeight,
+  );
 }
 
 /// 每档的合法区间。
@@ -127,30 +126,32 @@ class PlayerLyricSettingsProvider extends ChangeNotifier {
   }
 
   Future<void> setMiniFontSize(double v) => _apply(
-        (s) => s.copyWith(miniFontSize: LyricStyleRange.miniFont.clampValue(v)),
-        '${_prefix}miniFontSize',
-        LyricStyleRange.miniFont.clampValue(v),
-      );
+    (s) => s.copyWith(miniFontSize: LyricStyleRange.miniFont.clampValue(v)),
+    '${_prefix}miniFontSize',
+    LyricStyleRange.miniFont.clampValue(v),
+  );
 
   Future<void> setMiniLineHeight(double v) => _apply(
-        (s) =>
-            s.copyWith(miniLineHeight: LyricStyleRange.miniLineHeight.clampValue(v)),
-        '${_prefix}miniLineHeight',
-        LyricStyleRange.miniLineHeight.clampValue(v),
-      );
+    (s) => s.copyWith(
+      miniLineHeight: LyricStyleRange.miniLineHeight.clampValue(v),
+    ),
+    '${_prefix}miniLineHeight',
+    LyricStyleRange.miniLineHeight.clampValue(v),
+  );
 
   Future<void> setSmallFontSize(double v) => _apply(
-        (s) => s.copyWith(smallFontSize: LyricStyleRange.smallFont.clampValue(v)),
-        '${_prefix}smallFontSize',
-        LyricStyleRange.smallFont.clampValue(v),
-      );
+    (s) => s.copyWith(smallFontSize: LyricStyleRange.smallFont.clampValue(v)),
+    '${_prefix}smallFontSize',
+    LyricStyleRange.smallFont.clampValue(v),
+  );
 
   Future<void> setSmallLineHeight(double v) => _apply(
-        (s) =>
-            s.copyWith(smallLineHeight: LyricStyleRange.smallLineHeight.clampValue(v)),
-        '${_prefix}smallLineHeight',
-        LyricStyleRange.smallLineHeight.clampValue(v),
-      );
+    (s) => s.copyWith(
+      smallLineHeight: LyricStyleRange.smallLineHeight.clampValue(v),
+    ),
+    '${_prefix}smallLineHeight',
+    LyricStyleRange.smallLineHeight.clampValue(v),
+  );
 
   /// 全屏活跃行。非活跃行**跟随它上下移**而不是各自一个滑杆：
   /// 两档差 2sp 是这套设计的观感基础，让人分别调会出现非活跃比活跃还大，
@@ -169,11 +170,12 @@ class PlayerLyricSettingsProvider extends ChangeNotifier {
   }
 
   Future<void> setFullLineHeight(double v) => _apply(
-        (s) =>
-            s.copyWith(fullLineHeight: LyricStyleRange.fullLineHeight.clampValue(v)),
-        '${_prefix}fullLineHeight',
-        LyricStyleRange.fullLineHeight.clampValue(v),
-      );
+    (s) => s.copyWith(
+      fullLineHeight: LyricStyleRange.fullLineHeight.clampValue(v),
+    ),
+    '${_prefix}fullLineHeight',
+    LyricStyleRange.fullLineHeight.clampValue(v),
+  );
 
   /// 恢复 kikoflu/PRD 默认值。
   Future<void> resetToDefaults() async {
@@ -182,8 +184,13 @@ class PlayerLyricSettingsProvider extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     for (final key in const [
-      'miniFontSize', 'miniLineHeight', 'smallFontSize', 'smallLineHeight',
-      'fullActiveFontSize', 'fullInactiveFontSize', 'fullLineHeight',
+      'miniFontSize',
+      'miniLineHeight',
+      'smallFontSize',
+      'smallLineHeight',
+      'fullActiveFontSize',
+      'fullInactiveFontSize',
+      'fullLineHeight',
     ]) {
       await prefs.remove('$_prefix$key');
     }

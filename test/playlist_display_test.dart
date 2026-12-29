@@ -36,8 +36,11 @@ void main() {
         '__SYS_PLAYLIST_HISTORY',
         '__SYS_PLAYLIST_UNKNOWN_X',
       ]) {
-        expect(playlistDisplayName(raw).contains('__SYS_PLAYLIST_'), isFalse,
-            reason: '$raw 被原样显示了');
+        expect(
+          playlistDisplayName(raw).contains('__SYS_PLAYLIST_'),
+          isFalse,
+          reason: '$raw 被原样显示了',
+        );
       }
     });
 

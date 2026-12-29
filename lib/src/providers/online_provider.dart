@@ -6,12 +6,13 @@ import '../providers/library_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../utils/paged_request_gate.dart';
 import '../utils/paging.dart';
+import 'subtitle_library_provider.dart';
+import '../services/work_identity.dart';
+import '../services/kikoeru_api_service.dart';
 
 /// 在线列表的数据口径（T-D02）。
 ///
-/// 对齐 KikoFlu 的 `DisplayMode.all / popular / recommended`，但只落地前两个：
-/// recommended 端点实测游客 401，未登录时点进去只能是一片空白。UI 侧把
-/// 第三个入口置灰并说明原因，而不是让它加载出一个空列表。
+/// 全部、热门及登录后的个性推荐；榜单完整分页后在本机筛选与排序。
 enum OnlineListMode {
   all('全部'),
   popular('热门'),
@@ -34,10 +35,125 @@ class _CachedDetail {
 
 /// 在线模块状态（M12）：作品列表、分页、排序、已下载标识。
 class OnlineProvider extends ChangeNotifier {
-  OnlineProvider({required this.mirror, required this.library});
+  OnlineProvider({required this.mirror, required this.library}) {
+    _browseHost = mirror.worksHost;
+    _browseAccount = mirror.accountKey;
+    mirror.addListener(_mirrorChanged);
+    library.addListener(_localChanged);
+  }
+  late String _browseHost;
+  late String _browseAccount;
+  bool _disposed = false;
+  void _localChanged() => notifyListeners();
+  void _mirrorChanged() {
+    if (_browseHost == mirror.worksHost && _browseAccount == mirror.accountKey)
+      return;
+    final sameCatalogue =
+        _browseAccount == mirror.accountKey &&
+        KikoeruApiService.isOfficialHost(_browseHost) &&
+        KikoeruApiService.isOfficialHost(mirror.worksHost);
+    _browseHost = mirror.worksHost;
+    _browseAccount = mirror.accountKey;
+    _detailCache.clear();
+    if (!sameCatalogue) {
+      _favoriteIds.clear();
+      favoritesLoaded = false;
+    }
+    _gate.invalidate();
+    _loading = false;
+    Future.microtask(() {
+      if (_disposed) return;
+      if (sameCatalogue && _works.isNotEmpty) {
+        // Official failover changes the transport, not the catalogue or page.
+        // The next user request uses the new host without clearing browsing.
+        notifyListeners();
+      } else {
+        refresh();
+      }
+    });
+  }
 
   final MirrorProvider mirror;
   final LibraryProvider library;
+  SubtitleLibraryProvider? _subtitles;
+  void attachSubtitles(SubtitleLibraryProvider provider) {
+    if (identical(_subtitles, provider)) return;
+    _subtitles?.removeListener(_subtitleChanged);
+    _subtitles = provider;
+    provider.addListener(_subtitleChanged);
+  }
+
+  void _subtitleChanged() {
+    if (_category == 3) {
+      if (_rankedPool != null) _publishRanked(_currentPage);
+      notifyListeners();
+    }
+  }
+
+  List<OnlineWork> get _visibleWorks => _works;
+  List<OnlineWork> _filterRanked(List<OnlineWork> source) {
+    final works = source
+        .where(
+          (w) => switch (_category) {
+            1 => !w.nsfw,
+            2 => w.nsfw,
+            3 =>
+              w.hasSubtitle ||
+                  (_subtitles?.hasForWork(w.sourceId ?? w.rjCode) ?? false),
+            _ => true,
+          },
+        )
+        .toList();
+    works.sort(
+      (a, b) => switch (_order) {
+        'rate_average_2dp' => (b.averageRating ?? 0).compareTo(
+          a.averageRating ?? 0,
+        ),
+        'dl_count' => (b.dlCount ?? 0).compareTo(a.dlCount ?? 0),
+        'review_count' => (b.reviewCount ?? 0).compareTo(a.reviewCount ?? 0),
+        'price' => (b.price ?? 0).compareTo(a.price ?? 0),
+        _ => (b.release ?? DateTime(1970)).compareTo(
+          a.release ?? DateTime(1970),
+        ),
+      },
+    );
+    return works;
+  }
+
+  Future<void> applyFilters({
+    required int category,
+    required String order,
+  }) async {
+    if (_category == category && _order == order) return;
+    _category = category;
+    _order = order;
+    if (_mode != OnlineListMode.all && _rankedPool != null) {
+      _publishRanked(1);
+      notifyListeners();
+    } else {
+      await refresh();
+    }
+  }
+
+  void _publishRanked(int page) {
+    final filtered = _filterRanked(_rankedPool!);
+    _totalPages = (filtered.length / _pageSize).ceil().clamp(1, 1000);
+    _currentPage = page.clamp(1, _totalPages);
+    _works = filtered
+        .skip((_currentPage - 1) * _pageSize)
+        .take(_pageSize)
+        .toList();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _gate.invalidate();
+    mirror.removeListener(_mirrorChanged);
+    library.removeListener(_localChanged);
+    _subtitles?.removeListener(_subtitleChanged);
+    super.dispose();
+  }
 
   /// 竞态闸门：换分类/换排序/刷新时在途旧结果一律作废。
   final PagedRequestGate _gate = PagedRequestGate();
@@ -59,11 +175,11 @@ class OnlineProvider extends ChangeNotifier {
   OnlineListMode _mode = OnlineListMode.all;
   OnlineListMode get mode => _mode;
 
-  /// 当前模式能不能用排序与分类筛选（T-D02）。
-  ///
-  /// 热门端点实测忽略 order/sort 与 subtitle 参数：不禁用的话，用户改了排序
-  /// 看到的还是同一批结果，只会当成 bug。
-  bool get modeSupportsFilters => _mode == OnlineListMode.all;
+  /// All-site filters are server-side; ranked pools are fully paged before local filtering.
+  bool get modeSupportsFilters => true;
+  List<OnlineWork>? _rankedPool;
+  String get filterDescription =>
+      "${const ['全部', '全年龄', 'R18', '有字幕'][_category]} · ${_mode == OnlineListMode.all ? '全站筛选' : '当前榜单筛选'}";
 
   /// 切列表模式：必须回第 1 页并作废在途请求。
   ///
@@ -71,8 +187,9 @@ class OnlineProvider extends ChangeNotifier {
   /// 拿它去夹新模式的页号会得到一个两不管的页。
   Future<void> setMode(OnlineListMode next) async {
     if (_mode == next) return;
+    _rankedPool = null;
     _mode = next;
-    notifyListeners(); // 先重绘 chips 的禁用态，再发请求。
+    notifyListeners();
     await refresh();
   }
 
@@ -85,8 +202,7 @@ class OnlineProvider extends ChangeNotifier {
 
   Future<void> setCategory(int value) async {
     if (_category == value) return;
-    _category = value;
-    await refresh();
+    await applyFilters(category: value, order: _order);
   }
 
   /// 详情缓存（TTL 24h + 标记变更后主动失效）。
@@ -151,10 +267,11 @@ class OnlineProvider extends ChangeNotifier {
   }
 
   /// 展示列表：收藏模式时过滤书签作品。
-  List<OnlineWork> get works =>
-      List.unmodifiable(_showFavoritesOnly
-          ? _works.where((w) => _favoriteIds.contains(w.id)).toList()
-          : _works);
+  List<OnlineWork> get works => List.unmodifiable(
+    _showFavoritesOnly
+        ? _visibleWorks.where((w) => _favoriteIds.contains(w.id)).toList()
+        : _visibleWorks,
+  );
   bool get loading => _loading;
   String? get error => _error;
   String get order => _order;
@@ -168,19 +285,26 @@ class OnlineProvider extends ChangeNotifier {
   bool get hasMore => canGoNext(_currentPage, _totalPages);
 
   /// 已下载作品 RJ 号集合（在线封面墙角标，PRD §5.12）。
+  bool isDownloaded(OnlineWork work) => library.works.any(
+    (w) =>
+        w.onlineWorkId == work.id ||
+        canonicalWorkKey(w.rjCode) ==
+            canonicalWorkKey(work.sourceId ?? work.rjCode),
+  );
+
   Set<String> get downloadedRjCodes =>
       library.works.map((w) => w.rjCode).whereType<String>().toSet();
 
   /// 切换排序并重载。
   Future<void> setOrder(String order) async {
     if (_order == order) return;
-    _order = order;
-    await refresh();
+    await applyFilters(category: _category, order: order);
   }
 
   Future<void> refresh() async {
     // 作废所有在途请求：否则旧分类的第 N 页结果会落进新分类的列表。
     _gate.invalidate();
+    _rankedPool = null;
     _works = [];
     _currentPage = 0;
     _totalPages = 1;
@@ -194,46 +318,74 @@ class OnlineProvider extends ChangeNotifier {
   /// 与旧的无限追加互斥：两者并存时下拉一次会吃两页（用户在 10-07 明确
   /// 选择换成分页、关掉距底 400px 自动追加）。
   Future<void> goToPage(int page) async {
+    while (mirror.initializing) {
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
     final target = clampPage(page, _totalPages);
     if (_loading) return;
     final token = _gate.begin();
+    final requestHost = mirror.worksHost;
     _loading = true;
     _error = null;
     notifyListeners();
     try {
       await _restorePageSize();
-      // 热门模式：服务端忽略 order/subtitle（实测），所以这里不传，
-      // 避免"改了排序却看到同一批结果"——UI 侧同步禁用这两个 chips。
-      final result = _mode == OnlineListMode.popular
-          ? await mirror.api.getPopularWorks(
-              page: target, pageSize: _pageSize)
-          : await mirror.api.getWorksFiltered(
-              page: target,
-              pageSize: _pageSize,
-              order: _order,
-              nsfw: switch (_category) {
-                1 => 0,
-                2 => 1,
-                _ => null,
-              },
-              subtitle: _category == 3 ? 1 : null,
-            );
-      // 陈旧响应闸门：条件已变（或已刷新）→ 丢弃，不写进列表。
-      if (!_gate.isCurrent(token)) {
-        debugPrint('[Online] 丢弃陈旧结果 第${result.currentPage}页'
-            '（条件已切换，token $token 失效）');
+      // 服务端榜单忽略筛选参数；完整读取后再在本机筛选和排序。
+      if (_mode != OnlineListMode.all) {
+        if (_rankedPool == null) {
+          final pool = <OnlineWork>[];
+          final seen = <int>{};
+          for (var p = 1; p <= 100; p++) {
+            final result = _mode == OnlineListMode.popular
+                ? await mirror.api.getPopularWorks(page: p, pageSize: 100)
+                : await mirror.withLoginHost(
+                    (api) => api.getRecommendedWorks(page: p, pageSize: 100),
+                  );
+            if (!_gate.isCurrent(token)) return;
+            if (result == null) throw StateError('个性推荐需要登录');
+            final fresh = result.works.where((w) => seen.add(w.id)).toList();
+            pool.addAll(fresh);
+            if (p >= result.totalPages || result.works.isEmpty) break;
+            if (fresh.isEmpty) throw StateError('榜单返回重复页面，请刷新重试');
+            if (p == 100) throw StateError('榜单分页超出安全上限');
+          }
+          _rankedPool = pool;
+        }
+        _publishRanked(target);
+        mirror.reportRequestSuccess(host: requestHost);
         return;
       }
-      mirror.reportRequestSuccess();
+      final result = await mirror.api.getWorksFiltered(
+        page: target,
+        pageSize: _pageSize,
+        order: _order,
+        nsfw: switch (_category) {
+          1 => 0,
+          2 => 1,
+          _ => null,
+        },
+        subtitle: _category == 3 ? 1 : 0,
+      );
+      // 陈旧响应闸门：条件已变（或已刷新）→ 丢弃，不写进列表。
+      if (!_gate.isCurrent(token)) {
+        debugPrint(
+          '[Online] 丢弃陈旧结果 第${result.currentPage}页'
+          '（条件已切换，token $token 失效）',
+        );
+        return;
+      }
+      mirror.reportRequestSuccess(host: requestHost);
       // 分页模式下整页替换，不做跨页合并去重（那是追加语义的补丁）。
       _works = List.of(result.works);
       _currentPage = result.currentPage;
       _totalPages = result.totalPages;
-      debugPrint('[Online] 第 $_currentPage/$_totalPages 页，'
-          '${_works.length} 作品，每页 $_pageSize');
+      debugPrint(
+        '[Online] 第 $_currentPage/$_totalPages 页，'
+        '${_works.length} 作品，每页 $_pageSize',
+      );
     } catch (e) {
       if (!_gate.isCurrent(token)) return;
-      mirror.reportRequestFailure();
+      mirror.reportRequestFailure(error: e, host: requestHost);
       _error = '加载失败：$e';
       debugPrint('[Online] 加载失败: $e');
     } finally {
@@ -268,7 +420,6 @@ class OnlineProvider extends ChangeNotifier {
     if (saved != null && pageSizes.contains(saved)) _pageSize = saved;
   }
 
-
   /// 作品详情（含文件树；TTL 缓存，[force] 跳过缓存）。
   Future<OnlineWork> getWorkDetail(int workId, {bool force = false}) async {
     final cached = _detailCache[workId];
@@ -277,10 +428,13 @@ class OnlineProvider extends ChangeNotifier {
         DateTime.now().difference(cached.fetchedAt) < _detailTtl) {
       return cached.work;
     }
+    final owner = (mirror.worksHost, mirror.accountKey);
     final work = await mirror.api.getWork(workId);
-    mirror.reportRequestSuccess();
+    mirror.reportRequestSuccess(host: owner.$1);
     // 拉取期间用户又刷新了列表 → 结果仍写入详情缓存（与列表无冲突）。
-    _detailCache[workId] = _CachedDetail(work, DateTime.now());
+    if (owner == (mirror.worksHost, mirror.accountKey)) {
+      _detailCache[workId] = _CachedDetail(work, DateTime.now());
+    }
     return work;
   }
 
@@ -305,8 +459,16 @@ class OnlineProvider extends ChangeNotifier {
 
   /// 展开可下载文件：音频 + 字幕/歌词（本地为主：下载入库后字幕可用）。
   static const _downloadableExts = {
-    '.mp3', '.m4a', '.flac', '.wav', '.ogg', '.opus',
-    '.srt', '.vtt', '.lrc', '.txt',
+    '.mp3',
+    '.m4a',
+    '.flac',
+    '.wav',
+    '.ogg',
+    '.opus',
+    '.srt',
+    '.vtt',
+    '.lrc',
+    '.txt',
   };
 
   List<OnlineFileNode> flattenDownloadable(List<OnlineFileNode> nodes) {
@@ -316,9 +478,9 @@ class OnlineProvider extends ChangeNotifier {
         if (node.isFolder) {
           walk(node.children);
         } else if (node.title.contains('.') &&
-            _downloadableExts.contains(node.title
-                .substring(node.title.lastIndexOf('.'))
-                .toLowerCase())) {
+            _downloadableExts.contains(
+              node.title.substring(node.title.lastIndexOf('.')).toLowerCase(),
+            )) {
           result.add(node);
         }
       }

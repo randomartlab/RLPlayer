@@ -19,8 +19,7 @@ void main() {
   });
 
   group('下发条件', () {
-    test('冷启动第一次 sync 确定性下发 false（_lastApplied 未知时不跳过）',
-        () async {
+    test('冷启动第一次 sync 确定性下发 false（_lastApplied 未知时不跳过）', () async {
       await ScreenAwakeService.sync(hasTrack: true);
       expect(calls, [false]);
     });
@@ -38,8 +37,11 @@ void main() {
 
     test('开着设置但没有曲目 → 不会凭空常亮', () async {
       await ScreenAwakeService.setEnabled(true);
-      expect(calls.where((c) => c), isEmpty,
-          reason: 'want = enabled && hasTrack = false');
+      expect(
+        calls.where((c) => c),
+        isEmpty,
+        reason: 'want = enabled && hasTrack = false',
+      );
       await ScreenAwakeService.sync(hasTrack: true);
       expect(calls.last, isTrue, reason: '曲目出现后才真正开');
     });
@@ -84,28 +86,32 @@ void main() {
       final failedAt = calls.length;
       boom = false;
       await ScreenAwakeService.sync(hasTrack: true); // 同值仍要再试
-      expect(calls.length, greaterThan(failedAt),
-          reason: '失败后 _lastApplied 置回 null，幂等守卫不能吞掉重试');
+      expect(
+        calls.length,
+        greaterThan(failedAt),
+        reason: '失败后 _lastApplied 置回 null，幂等守卫不能吞掉重试',
+      );
       expect(calls.last, isTrue);
     });
 
     test('平台异常不往上抛（不能带崩播放流程）', () async {
       ScreenAwakeService.applier = (want) async => throw Exception('boom');
-      expectLater(
-          ScreenAwakeService.sync(hasTrack: true), completes);
+      expectLater(ScreenAwakeService.sync(hasTrack: true), completes);
     });
   });
 
   group('偏好持久化', () {
     test('load 恢复上次设置', () async {
-      SharedPreferences.setMockInitialValues(
-          {'pref_keep_screen_awake': true});
+      SharedPreferences.setMockInitialValues({'pref_keep_screen_awake': true});
       ScreenAwakeService.debugReset();
       await ScreenAwakeService.load();
       expect(ScreenAwakeService.enabled, isTrue);
       await ScreenAwakeService.sync(hasTrack: true);
-      expect(calls.last, isTrue,
-          reason: 'load 后 _lastApplied 置空，第一次 sync 真下发一次');
+      expect(
+        calls.last,
+        isTrue,
+        reason: 'load 后 _lastApplied 置空，第一次 sync 真下发一次',
+      );
     });
 
     test('未设过时默认关（常亮是显式选择）', () async {

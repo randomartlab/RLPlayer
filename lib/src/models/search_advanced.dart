@@ -19,8 +19,7 @@ class SearchAdvanced {
   final AgeFilter age;
   final int minSales;
 
-  bool get isActive =>
-      minRating > 0 || age != AgeFilter.all || minSales > 0;
+  bool get isActive => minRating > 0 || age != AgeFilter.all || minSales > 0;
 }
 
 /// 本地作品过滤（用 NetMeta 网络元数据评分/销量）。

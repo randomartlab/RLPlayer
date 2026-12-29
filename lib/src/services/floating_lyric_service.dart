@@ -1,4 +1,6 @@
 import 'package:flutter/foundation.dart';
+import 'dart:io';
+import 'package:flutter/services.dart';
 
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 
@@ -8,12 +10,18 @@ import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 /// - 歌词文本经 isolate 消息通道（shareData/overlayListener）推送；
 /// - 未授权时引导系统设置页；关闭立即移除。
 class FloatingLyricService {
+  static const _desktop = MethodChannel('dev.rlplayer/desktop');
   bool _showing = false;
   bool get showing => _showing;
 
   /// 开启悬浮窗；未授权返回 false（调用方引导授权后重试）。
   Future<bool> show() async {
     try {
+      if (Platform.isMacOS) {
+        await _desktop.invokeMethod<void>('showLyrics');
+        _showing = true;
+        return true;
+      }
       if (!await FlutterOverlayWindow.isPermissionGranted()) {
         final granted = await FlutterOverlayWindow.requestPermission();
         if (granted != true) return false;
@@ -37,7 +45,11 @@ class FloatingLyricService {
 
   Future<void> hide() async {
     try {
-      await FlutterOverlayWindow.closeOverlay();
+      if (Platform.isMacOS) {
+        await _desktop.invokeMethod<void>('hideLyrics');
+      } else {
+        await FlutterOverlayWindow.closeOverlay();
+      }
     } catch (_) {}
     _showing = false;
     debugPrint('[Overlay] 悬浮歌词已关闭');
@@ -47,7 +59,11 @@ class FloatingLyricService {
   Future<void> pushLyric(String? text) async {
     if (!_showing) return;
     try {
-      await FlutterOverlayWindow.shareData(text ?? '');
+      if (Platform.isMacOS) {
+        await _desktop.invokeMethod<void>('updateLyrics', text ?? '');
+      } else {
+        await FlutterOverlayWindow.shareData(text ?? '');
+      }
     } catch (_) {
       // overlay 已死/通道异常：忽略。
     }

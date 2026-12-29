@@ -24,7 +24,8 @@ void main() {
     } catch (_) {}
     try {
       await db.execute(
-          'ALTER TABLE net_meta ADD COLUMN net_review_count INTEGER');
+        'ALTER TABLE net_meta ADD COLUMN net_review_count INTEGER',
+      );
     } catch (_) {}
     // 幂等重跑。
     try {
@@ -40,8 +41,11 @@ void main() {
       'net_dl_count': 1234,
       'net_review_count': 56,
     });
-    final row =
-        (await db.query('net_meta', where: 'rj_code = ?', whereArgs: ['RJ999999'])).first;
+    final row = (await db.query(
+      'net_meta',
+      where: 'rj_code = ?',
+      whereArgs: ['RJ999999'],
+    )).first;
     expect(row['net_dl_count'], 1234);
     expect(row['net_review_count'], 56);
     await db.close();

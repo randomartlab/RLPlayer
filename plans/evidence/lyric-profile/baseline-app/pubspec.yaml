@@ -1,0 +1,11 @@
+name: lyric_profile
+publish_to: none
+environment:
+  sdk: ^3.12.2
+dependencies:
+  flutter:
+    sdk: flutter
+  provider: '6.1.5+1'
+  shared_preferences: '2.5.5'
+flutter:
+  uses-material-design: true

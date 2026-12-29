@@ -15,15 +15,18 @@ void main() {
   setUp(TranslationService.clearCache);
 
   test('日文标题 → 中文译文（不是 skip 也不是 error）', () async {
-    final (tag, payload) =
-        await TranslationService.attemptOne('サークル名 作品タイトル 第01話');
+    final (tag, payload) = await TranslationService.attemptOne(
+      'サークル名 作品タイトル 第01話',
+    );
     expect(tag, TranslationService.okTag, reason: '端点返回 $payload');
     expect(payload, isNotEmpty);
   }, skip: skip);
 
   test('英文长评论 → 分句按顺序全部拼接（旧正则只取一段会截断）', () async {
     final long = List.generate(
-        30, (i) => 'This is sentence number ${i + 1} of a long review body.');
+      30,
+      (i) => 'This is sentence number ${i + 1} of a long review body.',
+    );
     final (tag, payload) = await TranslationService.attemptOne(long.join(' '));
     expect(tag, TranslationService.okTag, reason: '端点返回 $payload');
     // 末句必须在结果里：证明拼接完整。
@@ -31,8 +34,10 @@ void main() {
   }, skip: skip);
 
   test('批量 12 条文件树名 → 多数成功且不误判端点故障', () async {
-    final names =
-        List.generate(12, (i) => 'Track ${i + 1} ~English Title~.flac');
+    final names = List.generate(
+      12,
+      (i) => 'Track ${i + 1} ~English Title~.flac',
+    );
     final batch = await TranslationService.translateBatchDetailed(names);
     expect(batch.attempted, 12);
     expect(batch.unavailable, isFalse, reason: batch.firstError ?? '');
@@ -44,16 +49,21 @@ void main() {
     // 语言就是中文）都会被误判成 skip，表现为「翻译乬了但一句都不显示」。
     final (tag, payload) = await TranslationService.attemptOne('Hello World');
     expect(tag, TranslationService.okTag, reason: '端点返回 $payload');
-    expect(TranslationService.isMostlyChinese(payload), isTrue,
-        reason: '译文确实应主要为中文——正因如此不能拿它当 skip 依据');
+    expect(
+      TranslationService.isMostlyChinese(payload),
+      isTrue,
+      reason: '译文确实应主要为中文——正因如此不能拿它当 skip 依据',
+    );
   }, skip: skip);
 
   test('超过单次上限只送上限内的条数（不谎称全部完成）', () async {
     // attempted / truncated 由输入规模决定，与网络成败无关；放这里跑
     // 只是为了不在离线套件里白白发请求。
     final names = List.generate(5, (i) => 'Cap item number $i');
-    final batch =
-        await TranslationService.translateBatchDetailed(names, maxItems: 2);
+    final batch = await TranslationService.translateBatchDetailed(
+      names,
+      maxItems: 2,
+    );
     expect(batch.attempted, 2);
     expect(batch.truncated, isTrue);
   }, skip: skip);

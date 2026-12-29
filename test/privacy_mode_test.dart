@@ -55,14 +55,18 @@ void main() {
     test('自定义标题空或全空格 → 回落默认「音频」', () {
       expect(
         const PrivacyModeSettings(
-                enabled: true, maskTitle: true, customTitle: '   ')
-            .titleOverride(),
+          enabled: true,
+          maskTitle: true,
+          customTitle: '   ',
+        ).titleOverride(),
         PrivacyModeSettings.defaultTitle,
       );
       expect(
         const PrivacyModeSettings(
-                enabled: true, maskTitle: true, customTitle: '白噪音')
-            .titleOverride(),
+          enabled: true,
+          maskTitle: true,
+          customTitle: '白噪音',
+        ).titleOverride(),
         '白噪音',
       );
     });
@@ -139,9 +143,14 @@ void main() {
       final out = CoverBlur.blurBytesForTest(bytes, maxEdge: 64, radius: 12)!;
       final blurred = img.decodeImage(out)!;
       // 未模糊时边界两侧的灰度是 255 与 0；糊过之后边界附近应出现中间值。
-      final mid = blurred.getPixel((blurred.width ~/ 2) - 2, blurred.height ~/ 2);
-      final midRight =
-          blurred.getPixel((blurred.width ~/ 2) + 2, blurred.height ~/ 2);
+      final mid = blurred.getPixel(
+        (blurred.width ~/ 2) - 2,
+        blurred.height ~/ 2,
+      );
+      final midRight = blurred.getPixel(
+        (blurred.width ~/ 2) + 2,
+        blurred.height ~/ 2,
+      );
       expect(mid.r, greaterThan(10), reason: '黑侧被白侧渗亮');
       expect(midRight.r, lessThan(245), reason: '白侧被黑侧拖暗');
     });
@@ -158,17 +167,20 @@ void main() {
 
     test('垃圾字节返回 null，不抛异常', () {
       expect(
-          CoverBlur.blurBytesForTest(
-              Uint8List.fromList(List.filled(32, 7)),
-              maxEdge: 64,
-              radius: 8),
-          isNull);
+        CoverBlur.blurBytesForTest(
+          Uint8List.fromList(List.filled(32, 7)),
+          maxEdge: 64,
+          radius: 8,
+        ),
+        isNull,
+      );
     });
 
     test('空字节返回 null（调用方据此不挂封面）', () {
       expect(
-          CoverBlur.blurBytesForTest(Uint8List(0), maxEdge: 64, radius: 8),
-          isNull);
+        CoverBlur.blurBytesForTest(Uint8List(0), maxEdge: 64, radius: 8),
+        isNull,
+      );
     });
   });
 }

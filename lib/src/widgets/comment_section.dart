@@ -82,17 +82,21 @@ class _CommentSectionState extends State<CommentSection> {
             padding: const EdgeInsets.symmetric(vertical: UiSpacing.small),
             child: Row(
               children: [
-                Icon(Icons.reviews_outlined,
-                    size: 18, color: scheme.primary),
+                Icon(Icons.reviews_outlined, size: 18, color: scheme.primary),
                 const SizedBox(width: UiSpacing.small),
-                Text('评论',
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w500, fontSize: 18)),
+                Text(
+                  '评论',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w500,
+                    fontSize: 18,
+                  ),
+                ),
                 if (count != null) ...[
                   const SizedBox(width: UiSpacing.xSmall),
-                  Text('$count',
-                      style: TextStyle(
-                          fontSize: 13, color: scheme.primary)),
+                  Text(
+                    '$count',
+                    style: TextStyle(fontSize: 13, color: scheme.primary),
+                  ),
                 ],
                 const Spacer(),
                 Icon(Icons.unfold_more, color: scheme.onSurfaceVariant),
@@ -103,8 +107,7 @@ class _CommentSectionState extends State<CommentSection> {
         // 已加载摘要（首条评论预览，帮助用户判断是否要看）。
         if (_cached != null && _cached!.isNotEmpty)
           Padding(
-            padding:
-                const EdgeInsets.only(left: 2, bottom: UiSpacing.small),
+            padding: const EdgeInsets.only(left: 2, bottom: UiSpacing.small),
             child: Text(
               '${_cached!.first['name'] ?? ''}'
               '${(_cached!.first['rating'] as int?) != null ? ' ★${_cached!.first['rating']}' : ''}'
@@ -112,16 +115,19 @@ class _CommentSectionState extends State<CommentSection> {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                  fontSize: 13, color: scheme.onSurfaceVariant, height: 1.4),
+                fontSize: 13,
+                color: scheme.onSurfaceVariant,
+                height: 1.4,
+              ),
             ),
           ),
         if (_status != null && (_cached == null || _cached!.isEmpty))
           Padding(
-            padding:
-                const EdgeInsets.only(left: 2, bottom: UiSpacing.small),
-            child: Text('$_status · 点击重试',
-                style:
-                    TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+            padding: const EdgeInsets.only(left: 2, bottom: UiSpacing.small),
+            child: Text(
+              '$_status · 点击重试',
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+            ),
           ),
       ],
     );
@@ -180,7 +186,8 @@ class _CommentSheetBodyState extends State<_CommentSheetBody> {
   final Set<String> _pending = {};
 
   Future<void> _translate(Map<String, dynamic> review) async {
-    final key = '${review['date'] ?? ''}_${(review['comment'] as String?)?.length}';
+    final key =
+        '${review['date'] ?? ''}_${(review['comment'] as String?)?.length}';
     final comment = (review['comment'] as String?) ?? '';
     if (comment.isEmpty) return;
     if (_pending.contains(key)) return;
@@ -218,14 +225,19 @@ class _CommentSheetBodyState extends State<_CommentSheetBody> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(
-              UiSpacing.large, 0, UiSpacing.large, UiSpacing.small),
+            UiSpacing.large,
+            0,
+            UiSpacing.large,
+            UiSpacing.small,
+          ),
           child: Row(
             children: [
-              Text('评论（${widget.reviews.length}）',
-                  style: Theme.of(context)
-                      .textTheme
-                      .titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w600)),
+              Text(
+                '评论（${widget.reviews.length}）',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+              ),
               const Spacer(),
               IconButton(
                 onPressed: () => Navigator.of(context).pop(),
@@ -239,14 +251,20 @@ class _CommentSheetBodyState extends State<_CommentSheetBody> {
         Expanded(
           child: widget.reviews.isEmpty
               ? Center(
-                  child: Text(widget.status ?? '暂无评论',
-                      style: TextStyle(
-                          color: scheme.onSurfaceVariant, fontSize: 13)),
+                  child: Text(
+                    widget.status ?? '暂无评论',
+                    style: TextStyle(
+                      color: scheme.onSurfaceVariant,
+                      fontSize: 13,
+                    ),
+                  ),
                 )
               : ListView.builder(
                   controller: widget.scrollController,
                   padding: const EdgeInsets.symmetric(
-                      horizontal: UiSpacing.large, vertical: UiSpacing.small),
+                    horizontal: UiSpacing.large,
+                    vertical: UiSpacing.small,
+                  ),
                   itemCount: widget.reviews.length,
                   itemBuilder: (context, index) {
                     final review = widget.reviews[index];
@@ -269,12 +287,13 @@ class _CommentSheetBodyState extends State<_CommentSheetBody> {
 }
 
 class _SheetReviewTile extends StatelessWidget {
-  const _SheetReviewTile(
-      {required this.review,
-      this.translated,
-      this.error,
-      this.pending = false,
-      required this.onTranslate});
+  const _SheetReviewTile({
+    required this.review,
+    this.translated,
+    this.error,
+    this.pending = false,
+    required this.onTranslate,
+  });
 
   final Map<String, dynamic> review;
   final String? translated;
@@ -303,8 +322,7 @@ class _SheetReviewTile extends StatelessWidget {
       decoration: BoxDecoration(
         color: scheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(UiRadii.list),
-        border: Border.all(
-            color: scheme.outlineVariant.withValues(alpha: 0.2)),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.2)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -316,31 +334,44 @@ class _SheetReviewTile extends StatelessWidget {
                 child: Wrap(
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Text(name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            fontSize: 13, fontWeight: FontWeight.w500)),
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
                     if (rating != null) ...[
                       const SizedBox(width: UiSpacing.xSmall),
-                      Text('★$rating',
-                          style: TextStyle(
-                              fontSize: 12,
-                              color: Colors.amber.shade700,
-                              fontWeight: FontWeight.w600)),
+                      Text(
+                        '★$rating',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.amber.shade700,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ],
                     if (source.isNotEmpty) ...[
                       const SizedBox(width: UiSpacing.xSmall),
                       Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 5, vertical: 1),
+                          horizontal: 5,
+                          vertical: 1,
+                        ),
                         decoration: BoxDecoration(
-                            color: scheme.secondaryContainer,
-                            borderRadius: BorderRadius.circular(4)),
-                        child: Text(source,
-                            style: TextStyle(
-                                fontSize: 9,
-                                color: scheme.onSecondaryContainer)),
+                          color: scheme.secondaryContainer,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          source,
+                          style: TextStyle(
+                            fontSize: 9,
+                            color: scheme.onSecondaryContainer,
+                          ),
+                        ),
                       ),
                     ],
                   ],
@@ -354,7 +385,9 @@ class _SheetReviewTile extends StatelessWidget {
                           width: 16,
                           height: 16,
                           child: CircularProgressIndicator(
-                              strokeWidth: 2, color: scheme.primary),
+                            strokeWidth: 2,
+                            color: scheme.primary,
+                          ),
                         )
                       : Icon(
                           translated != null
@@ -363,23 +396,27 @@ class _SheetReviewTile extends StatelessWidget {
                           size: 16,
                           color: translated != null
                               ? scheme.primary
-                              : scheme.onSurfaceVariant),
+                              : scheme.onSurfaceVariant,
+                        ),
                   tooltip: translated != null
                       ? '显示原文'
                       : error != null
-                          ? '重试翻译'
-                          : '翻译评论',
+                      ? '重试翻译'
+                      : '翻译评论',
                   visualDensity: VisualDensity.compact,
                 ),
             ],
           ),
           const SizedBox(height: 4),
           if (title.isNotEmpty)
-            Text('「$title」',
-                style: const TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w600,
-                    height: 1.45)),
+            Text(
+              '「$title」',
+              style: const TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w600,
+                height: 1.45,
+              ),
+            ),
           // 原文（翻译后收起为 4 行，保留上下文）。
           if (comment.isNotEmpty)
             Padding(
@@ -387,7 +424,10 @@ class _SheetReviewTile extends StatelessWidget {
               child: Text(
                 comment,
                 style: const TextStyle(
-                    fontSize: 14, height: 1.6, letterSpacing: 0.1),
+                  fontSize: 14,
+                  height: 1.6,
+                  letterSpacing: 0.1,
+                ),
                 maxLines: translated != null ? 4 : null,
                 overflow: translated != null
                     ? TextOverflow.ellipsis
@@ -399,8 +439,7 @@ class _SheetReviewTile extends StatelessWidget {
             const SizedBox(height: 8),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(
-                  horizontal: 10, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
                 color: scheme.tertiaryContainer.withValues(alpha: 0.45),
                 borderRadius: BorderRadius.circular(UiRadii.control),
@@ -408,7 +447,10 @@ class _SheetReviewTile extends StatelessWidget {
               child: Text(
                 translated!,
                 style: const TextStyle(
-                    fontSize: 14, height: 1.65, letterSpacing: 0.1),
+                  fontSize: 14,
+                  height: 1.65,
+                  letterSpacing: 0.1,
+                ),
                 maxLines: null,
               ),
             ),
@@ -418,15 +460,19 @@ class _SheetReviewTile extends StatelessWidget {
             const SizedBox(height: 6),
             Row(
               children: [
-                Icon(Icons.error_outline,
-                    size: 13, color: scheme.error.withValues(alpha: 0.8)),
+                Icon(
+                  Icons.error_outline,
+                  size: 13,
+                  color: scheme.error.withValues(alpha: 0.8),
+                ),
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
                     '翻译没成功：$error（可重试）',
                     style: TextStyle(
-                        fontSize: 11.5,
-                        color: scheme.error.withValues(alpha: 0.85)),
+                      fontSize: 11.5,
+                      color: scheme.error.withValues(alpha: 0.85),
+                    ),
                   ),
                 ),
               ],
@@ -436,16 +482,23 @@ class _SheetReviewTile extends StatelessWidget {
           Row(
             children: [
               if (date.isNotEmpty)
-                Text(date,
-                    style: TextStyle(
-                        fontSize: 11, color: scheme.onSurfaceVariant)),
+                Text(
+                  date,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
               const Spacer(),
               if (translated != null)
-                Text('译文',
-                    style: TextStyle(
-                        fontSize: 11,
-                        color: scheme.tertiary,
-                        fontWeight: FontWeight.w600)),
+                Text(
+                  '译文',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: scheme.tertiary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
             ],
           ),
         ],

@@ -1,19 +1,28 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:dynamic_color/dynamic_color.dart';
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, listEquals;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
+import 'package:just_audio_media_kit/just_audio_media_kit.dart';
+import 'package:video_player_media_kit/video_player_media_kit.dart';
 
 import 'src/models/work.dart';
 import 'src/providers/audio_provider.dart';
 import 'src/providers/download_provider.dart';
+import 'src/providers/review_provider.dart';
+import 'src/services/library_directory_watcher.dart';
 import 'src/providers/library_provider.dart';
 import 'src/providers/subtitle_library_provider.dart';
 import 'src/providers/update_provider.dart';
 import 'src/services/privacy_mode.dart';
+import 'src/services/audio_motion_controller.dart';
 import 'src/providers/mirror_provider.dart';
 import 'src/providers/online_provider.dart';
 import 'src/providers/playlist_provider.dart';
@@ -26,19 +35,38 @@ import 'src/screens/audio_player_screen.dart';
 import 'src/screens/main_screen.dart';
 import 'src/services/app_log.dart';
 import 'src/widgets/meta_warmer.dart';
+import 'src/widgets/diagnostic_error_panel.dart';
 import 'src/widgets/mini_player_visibility.dart';
+import 'src/widgets/compact_playback_bar.dart';
 import 'src/services/audio_player_service.dart';
+import 'src/services/network_transport.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'src/services/screen_awake_service.dart';
 import 'src/services/download_service.dart';
 import 'src/services/history_service.dart';
 import 'src/services/net_meta_service.dart';
+import 'src/services/app_directories.dart';
+import 'src/widgets/desktop_shortcuts.dart';
 import 'src/utils/theme.dart';
-import 'src/widgets/storage_permission_gate.dart';
 
 /// KikoLocal —— KikoFlu 像素级复刻的本地播放安卓音乐播放器。
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    AppLog.instance.capture(
+      'Flutter',
+      details.exception,
+      details.stack,
+      details:
+          '${details.library ?? ''}\n${details.context?.toDescription() ?? ''}\n${details.informationCollector?.call().join('\n') ?? ''}',
+    );
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    AppLog.instance.capture('Platform', error, stack);
+    return true;
+  };
+  ErrorWidget.builder = (_) => const DiagnosticErrorPanel();
 
   // 把全项目散落的 debugPrint 接进应用内日志缓冲（kikoflu 同款做法）：
   // [Auth]/[Audio]/[Session]/[Review] 等既有标记日志无需改造就能在
@@ -49,6 +77,23 @@ Future<void> main() async {
     consolePrint(message, wrapWidth: wrapWidth);
   };
 
+  // macOS 使用随应用内置的 libmpv，覆盖 FLAC/OGG/OPUS 等音声格式。
+  // Android 继续使用现有 ExoPlayer 后端。
+  if (Platform.isMacOS) {
+    JustAudioMediaKit.ensureInitialized(
+      macOS: true,
+      android: false,
+      linux: false,
+      windows: false,
+    );
+    VideoPlayerMediaKit.ensureInitialized(
+      macOS: true,
+      android: false,
+      iOS: false,
+      linux: false,
+      windows: false,
+    );
+  }
   // 播放后端：ExoPlayer（Android 默认）。
   // 实测 MuMu ARM64：音频实际在播（AudioTrack 已建），但平台位置事件不回调
   // → positionStream 冻结；已用 createPositionStream 本地外推修复（见 AudioPlayerProvider）。
@@ -56,7 +101,38 @@ Future<void> main() async {
 
   // 常亮偏好要在播放内核建立前恢复（T-A07）：晚一步的话，首帧的 sync 会按
   // 默认值「关」下发，表现成「设置里开着，刚进 App 时屏幕不常亮」。
+  await configureSystemNetwork();
+  if (Platform.isMacOS) {
+    JustAudioMediaKit.httpProxy = SystemNetworkOverrides.proxyHost.isEmpty
+        ? null
+        : 'http://${SystemNetworkOverrides.proxyHost}:${SystemNetworkOverrides.proxyPort}';
+  }
+  await PrivacyModeStore.instance.ready;
+  await AudioMotionController.instance.init();
   await ScreenAwakeService.load();
+  _downloadRoot = await AppDirectories.downloadRoot();
+  await AppLog.instance.enableIncidentHistory(
+    File(
+      p.join(
+        (await getApplicationSupportDirectory()).path,
+        'diagnostics',
+        'recent-errors.txt',
+      ),
+    ),
+  );
+  try {
+    AppLog.instance.device = Map<String, Object?>.from(
+      await const MethodChannel(
+            'dev.rlplayer/storage',
+          ).invokeMapMethod<String, Object?>('deviceDiagnostics') ??
+          {},
+    );
+  } catch (_) {
+    AppLog.instance.device = {
+      'os': Platform.operatingSystem,
+      'version': Platform.operatingSystemVersion,
+    };
+  }
 
   // 播放内核：audio_service 后台服务 + just_audio（KikoFlu 播放组合沿用）。
   // 初始化失败时降级为无后台通知栏模式，保证 App 正常启动（防启动卡 splash）。
@@ -81,19 +157,13 @@ Future<void> main() async {
 
   // 全局异常兜底（E-F01）：未捕获异常/异步错误一律进日志缓冲，
   // 避免直接崩掉或红屏，并让「应用内日志页」能回看现场。
-  FlutterError.onError = (details) {
-    FlutterError.presentError(details);
-    AppLog.instance.error('Flutter', details.exceptionAsString());
-  };
-  runZonedGuarded<void>(() => runApp(KikoLocalApp(handler: handler)),
-      (error, stack) {
-    AppLog.instance.error(
-        'Zone', '$error\n${stack.toString().split('\n').take(6).join('\n')}');
-  });
+  runApp(KikoLocalApp(handler: handler));
 }
 
-/// 全局路由深度观察者（被 MaterialApp 引用）。
-final _RouteDepthObserver _routeObserver = _RouteDepthObserver();
+String _downloadRoot = '';
+
+/// 全局播放器只跟踪 Navigator 的真实顶层路由。
+final _routeObserver = MiniPlayerRouteObserver();
 
 /// 根导航 key：悬浮层位于 MaterialApp.builder（Navigator 之上），
 /// 直接 Navigator.of(builderContext) 找不到 Navigator——所有浮层跳转
@@ -101,85 +171,6 @@ final _RouteDepthObserver _routeObserver = _RouteDepthObserver();
 final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
 final GlobalKey<ScaffoldMessengerState> rootMessengerKey =
     GlobalKey<ScaffoldMessengerState>();
-
-/// 记录根导航器真实路由栈（主页之上有无二级页面）。
-///
-/// 用「真实栈」而非计数器：didPush/didPop/didRemove/didReplace/didShow
-/// 全量维护，任何路径（含系统返回/手势）都不会产生 depth 残留——
-/// 修复实机反馈 2026-09-02：切页面后出现两个迷你条（计数器多计导致
-/// 主页 overlay 条与自带条共存）。
-class _RouteDepthObserver extends NavigatorObserver {
-  final List<Route<dynamic>> _stack = <Route<dynamic>>[];
-
-  /// 栈深度（0 = 只有主页）。
-  final ValueNotifier<int> depth = ValueNotifier<int>(0);
-
-  /// 路由变化通知：push/pop 立即触发一次，500ms 后再触发一次，
-  /// 让新页面 initState（如播放页 active=true）完成后全局条重新判断。
-  final ValueNotifier<int> version = ValueNotifier<int>(0);
-
-  /// 当前最顶层路由名（用于判断是否在全屏播放页等）。
-  String? get topRouteName => _stack.isEmpty
-      ? null
-      : (_stack.last.settings.name?.isNotEmpty == true
-          ? _stack.last.settings.name
-          : null);
-
-  /// 路由变化后的全局条刷新入口。
-  void _notify() {
-    depth.value = _stack.isEmpty ? 0 : _stack.length - 1;
-    version.value++;
-  }
-
-  void _notifyDelayed() {
-    Future<void>.delayed(const Duration(milliseconds: 500), () {
-      version.value++;
-    });
-  }
-
-  @override
-  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    if (_stack.isNotEmpty && identical(_stack.last, route)) {
-      _stack.removeLast();
-    } else {
-      _stack.remove(route);
-    }
-    _notify();
-    _notifyDelayed();
-    super.didPop(route, previousRoute);
-  }
-
-  @override
-  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    _stack.remove(route);
-    _notify();
-    _notifyDelayed();
-    super.didRemove(route, previousRoute);
-  }
-
-  @override
-  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
-    if (oldRoute != null) {
-      final i = _stack.indexOf(oldRoute);
-      if (i >= 0 && newRoute != null) {
-        _stack[i] = newRoute;
-      }
-    } else if (newRoute != null) {
-      _stack.add(newRoute);
-    }
-    _notify();
-    _notifyDelayed();
-    super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
-  }
-
-  @override
-  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    _stack.add(route);
-    _notify();
-    _notifyDelayed();
-    super.didPush(route, previousRoute);
-  }
-}
 
 class KikoLocalApp extends StatelessWidget {
   const KikoLocalApp({super.key, required this.handler});
@@ -209,63 +200,83 @@ class KikoLocalApp extends StatelessWidget {
           return MultiProvider(
             providers: [
               // 在线模块依赖镜像与本地库（已下载角标）。
-              ChangeNotifierProxyProvider2<MirrorProvider,
-                  LibraryProvider, OnlineProvider>(
+              ChangeNotifierProxyProvider2<
+                MirrorProvider,
+                LibraryProvider,
+                OnlineProvider
+              >(
                 create: (context) => OnlineProvider(
                   mirror: context.read<MirrorProvider>(),
                   library: context.read<LibraryProvider>(),
                 ),
                 update: (context, mirror, library, online) => online!,
               ),
-              // 下载即入库：下载目录跟随扫描根目录，队列空闲触发重扫（PRD §5.12）。
+              ChangeNotifierProxyProvider2<
+                MirrorProvider,
+                LibraryProvider,
+                ReviewProvider
+              >(
+                lazy: false,
+                create: (context) => ReviewProvider(
+                  context.read<MirrorProvider>(),
+                  context.read<LibraryProvider>(),
+                ),
+                update: (context, mirror, library, previous) => previous!,
+              ),
+              // 完整下载在专用目录校验后定向入库；字幕沿用同一作品身份。
               // M11 网络元数据（依赖镜像 + 本地库 DB；DB 异步就绪后重建）。
-              ProxyProvider2<MirrorProvider, LibraryProvider,
-                  NetMetaService>(
+              ProxyProvider2<MirrorProvider, LibraryProvider, NetMetaService>(
                 create: (context) => NetMetaService(
                   mirror: context.read<MirrorProvider>(),
                   db: context.read<LibraryProvider>().database,
+                  onUpdated: context.read<LibraryProvider>().reloadWorks,
                 ),
                 update: (context, mirror, library, previous) =>
-                    library.database != null &&
-                            previous?.db != library.database
-                        ? NetMetaService(
-                            mirror: mirror, db: library.database)
-                        : previous!,
+                    library.database != null && previous?.db != library.database
+                    ? NetMetaService(
+                        mirror: mirror,
+                        db: library.database,
+                        onUpdated: library.reloadWorks,
+                      )
+                    : previous!,
               ),
-              ChangeNotifierProxyProvider2<LibraryProvider,
-                  AudioPlayerProvider, PlaylistProvider>(
+              ChangeNotifierProxyProvider2<
+                LibraryProvider,
+                AudioPlayerProvider,
+                PlaylistProvider
+              >(
                 create: (context) => PlaylistProvider(
                   library: context.read<LibraryProvider>(),
                   audio: context.read<AudioPlayerProvider>(),
                 ),
                 update: (context, library, audio, previous) => previous!,
               ),
-              ChangeNotifierProxyProvider<LibraryProvider, DownloadProvider>(
+              ChangeNotifierProxyProvider2<
+                LibraryProvider,
+                AudioPlayerProvider,
+                DownloadProvider
+              >(
+                lazy: false,
                 create: (context) {
                   final library = context.read<LibraryProvider>();
-                  final service = DownloadService(
-                    downloadRoot:
-                        p.join(library.roots.firstOrNull ?? '/storage/emulated/0/Download', 'downloads'),
-                  );
+                  final service = DownloadService(downloadRoot: _downloadRoot);
+                  service.onWorkReady = library.importDownloadedWork;
+                  service.findLocalWorkId = library.localWorkIdAt;
                   final provider = DownloadProvider(service);
-                  provider.onQueueIdle = (completed) async {
-                    await library.rescan(); // 下载完成 → M8 增量扫描入库
-                  };
-                  // 扫描根目录变化时同步下载目录。
-                  library.addListener(() {
-                    final root = library.roots.firstOrNull;
-                    if (root != null) {
-                      service.downloadRoot = p.join(root, 'downloads');
-                    }
-                  });
+                  Future.microtask(provider.initialize);
                   return provider;
                 },
-                update: (context, library, previous) => previous!,
+                update: (context, library, audio, previous) {
+                  previous!.service.setPlaybackActive(audio.isPlaying);
+                  return previous;
+                },
               ),
               // 字幕库（T-H10）：库连接与 sidecar 原料都用闭包现取——
               // LibraryProvider 的库是异步打开的，构造时取值会永久停在 null。
-              ChangeNotifierProxyProvider<LibraryProvider,
-                  SubtitleLibraryProvider>(
+              ChangeNotifierProxyProvider<
+                LibraryProvider,
+                SubtitleLibraryProvider
+              >(
                 create: (context) {
                   final library = context.read<LibraryProvider>();
                   return SubtitleLibraryProvider(
@@ -276,59 +287,61 @@ class KikoLocalApp extends StatelessWidget {
                 update: (context, library, previous) => previous!,
               ),
             ],
-            child: Consumer<ThemeSettingsProvider>(
-              builder: (context, themeSettings, _) {
-                final settings = themeSettings.settings;
-                final useDynamic = settings.colorSchemeType ==
-                    ColorSchemeType.dynamic;
+            child: _LibraryFileWatch(
+              child: _SubtitlePlaybackWire(
+                child: Consumer<ThemeSettingsProvider>(
+                  builder: (context, themeSettings, _) {
+                    final settings = themeSettings.settings;
+                    final useDynamic =
+                        settings.colorSchemeType == ColorSchemeType.dynamic;
 
-                return _NetMetaBackfillScheduler(
-                  child: MaterialApp(
-                    navigatorKey: rootNavigatorKey,
-                    scaffoldMessengerKey: rootMessengerKey,
-                    navigatorObservers: [_routeObserver],
-                    title: 'RLPlayer',
-                  debugShowCheckedModeBanner: false,
-                  // 全局字体缩放（用户设置，叠加系统缩放；上限 2.0 与 PRD §4.7 一致）。
-                  builder: (context, child) {
-                    final scale =
-                        context.watch<UiSettingsProvider>().uiFontScale;
-                    final mediaQuery = MediaQuery.of(context);
-                    final scaled = (mediaQuery.textScaler.scale(14) / 14) *
-                        scale; // 系统缩放 × 用户缩放
-                    return MediaQuery(
-                      data: mediaQuery.copyWith(
-                        textScaler:
-                            TextScaler.linear(scaled.clamp(0.5, 2.0)),
-                      ),
-                      // 悬浮播放球（2026-09-04：取代底部双宿主迷你条）。
-                      // 有播放且不在全屏播放页时，屏幕右中显示：
-                      // 环状进度 + 中心播放/暂停；下方小按钮进入全屏播放页。
-                      child: Stack(
-                        children: [
-                          if (child != null) Positioned.fill(child: child),
-                          const Positioned.fill(
-                            child: _GlobalPlayerOrb(),
-                          ),
-                        ],
+                    return _NetMetaBackfillScheduler(
+                      child: MaterialApp(
+                        navigatorKey: rootNavigatorKey,
+                        scaffoldMessengerKey: rootMessengerKey,
+                        navigatorObservers: [_routeObserver],
+                        title: 'RLPlayer',
+                        debugShowCheckedModeBanner: false,
+                        // 全局字体缩放（用户设置，叠加系统缩放；上限 2.0 与 PRD §4.7 一致）。
+                        builder: (context, child) {
+                          final scale = context
+                              .watch<UiSettingsProvider>()
+                              .uiFontScale;
+                          final mediaQuery = MediaQuery.of(context);
+                          final scaled =
+                              (mediaQuery.textScaler.scale(14) / 14) *
+                              scale; // 系统缩放 × 用户缩放
+                          return MediaQuery(
+                            data: mediaQuery.copyWith(
+                              textScaler: TextScaler.linear(
+                                scaled.clamp(0.5, 2.0),
+                              ),
+                            ),
+                            child: DesktopShortcuts(
+                              navigatorKey: rootNavigatorKey,
+                              child: _GlobalMiniPlayer(child: child!),
+                            ),
+                          );
+                        },
+                        theme: AppTheme.lightTheme(
+                          useDynamic ? lightDynamic : null,
+                          settings.colorSchemeType,
+                          settings.accentFor(dark: false),
+                        ),
+                        darkTheme: AppTheme.darkTheme(
+                          useDynamic ? darkDynamic : null,
+                          settings.colorSchemeType,
+                          settings.accentFor(dark: true),
+                        ),
+                        themeMode: settings.toThemeMode(),
+                        home: _HistoryRecorder(
+                          child: MetaWarmer(child: MainScreen()),
+                        ),
                       ),
                     );
                   },
-                  theme: AppTheme.lightTheme(
-                    useDynamic ? lightDynamic : null,
-                    settings.colorSchemeType,
-                  ),
-                  darkTheme: AppTheme.darkTheme(
-                    useDynamic ? darkDynamic : null,
-                    settings.colorSchemeType,
-                  ),
-                  themeMode: settings.toThemeMode(),
-                    home: StoragePermissionGate(
-                      child: _HistoryRecorder(child: MetaWarmer(child: MainScreen())),
-                    ),
-                  ),
-                );
-              },
+                ),
+              ),
             ),
           );
         },
@@ -337,6 +350,111 @@ class KikoLocalApp extends StatelessWidget {
   }
 }
 
+/// 本地库文件监视：前台每 4 秒轻量比对一次文件大小/修改时间，回到前台也查一次。
+/// 只发现变化才触发增量重扫，不在平时读文件内容。
+class _LibraryFileWatch extends StatefulWidget {
+  const _LibraryFileWatch({required this.child});
+  final Widget child;
+
+  @override
+  State<_LibraryFileWatch> createState() => _LibraryFileWatchState();
+}
+
+class _LibraryFileWatchState extends State<_LibraryFileWatch>
+    with WidgetsBindingObserver {
+  Timer? _timer;
+  bool _foreground = true;
+  LibraryDirectoryWatcher? _watcher;
+  LibraryProvider? _library;
+  List<String> _watchedRoots = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final library = context.read<LibraryProvider>();
+      _library = library;
+      library.addListener(_syncWatcherRoots);
+      _watcher = LibraryDirectoryWatcher(
+        onTouched: (paths) {
+          if (!mounted || !_foreground) return;
+          unawaited(library.rescanIfChanged(touchedPaths: paths));
+        },
+      );
+      unawaited(
+        library.ready.then((_) {
+          if (!mounted) return;
+          _syncWatcherRoots();
+          unawaited(library.rescanIfChanged());
+        }),
+      );
+      _timer = Timer.periodic(const Duration(seconds: 4), (_) {
+        if (!mounted || !_foreground) return;
+        unawaited(library.rescanIfChanged());
+      });
+    });
+  }
+
+  void _syncWatcherRoots() {
+    final library = _library;
+    final watcher = _watcher;
+    if (library == null || watcher == null) return;
+    final roots = library.roots;
+    if (listEquals(roots, _watchedRoots)) return;
+    _watchedRoots = List<String>.from(roots);
+    watcher.watchAll(_foreground ? roots : const []);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground && mounted) {
+      _syncWatcherRoots();
+      unawaited(context.read<LibraryProvider>().rescanIfChanged());
+    } else {
+      _watcher?.watchAll(const []);
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _watcher?.dispose();
+    _library?.removeListener(_syncWatcherRoots);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+class _SubtitlePlaybackWire extends StatefulWidget {
+  const _SubtitlePlaybackWire({required this.child});
+  final Widget child;
+
+  @override
+  State<_SubtitlePlaybackWire> createState() => _SubtitlePlaybackWireState();
+}
+
+class _SubtitlePlaybackWireState extends State<_SubtitlePlaybackWire> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final library = context.read<SubtitleLibraryProvider>();
+      context.read<AudioPlayerProvider>().attachSubtitleLibrary(library);
+      context.read<OnlineProvider>().attachSubtitles(library);
+      unawaited(library.ensureLoaded());
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
 
 /// 播放历史记录器：订阅播放位置流（≤5s 节流）与暂停/切歌事件写入断点。
 class _HistoryRecorder extends StatefulWidget {
@@ -366,14 +484,16 @@ class _HistoryRecorderState extends State<_HistoryRecorder> {
           : null;
     }
 
-
     // 位置流周期记录（service 内部 5s 节流）。
     audio.positionStream.listen((position) {
       ensureService();
       final track = audio.currentTrack;
       if (track == null) return;
       service?.record(
-          track, position.inMilliseconds, audio.duration?.inMilliseconds ?? 0);
+        track,
+        position.inMilliseconds,
+        audio.duration?.inMilliseconds ?? 0,
+      );
     });
     // 暂停时立即落一次断点（突破节流，直接写）。
     audio.playerStateStream.listen((state) {
@@ -384,15 +504,17 @@ class _HistoryRecorderState extends State<_HistoryRecorder> {
       final svc = service;
       if (svc == null) return;
       svc.lastWriteAt = DateTime.fromMillisecondsSinceEpoch(0);
-      svc.record(track, audio.handler.player.position.inMilliseconds,
-          audio.duration?.inMilliseconds ?? 0);
+      svc.record(
+        track,
+        audio.handler.player.position.inMilliseconds,
+        audio.duration?.inMilliseconds ?? 0,
+      );
     });
   }
 
   @override
   Widget build(BuildContext context) => widget.child;
 }
-
 
 /// 悬浮桌面歌词独立入口（flutter_overlay_window 要求，overlay isolate 运行）。
 @pragma('vm:entry-point')
@@ -407,7 +529,10 @@ class _OverlayLyricApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(useMaterial3: true, colorSchemeSeed: const Color(0xFF146683)),
+      theme: ThemeData(
+        useMaterial3: true,
+        colorSchemeSeed: const Color(0xFF146683),
+      ),
       home: const _OverlayLyricPage(),
     );
   }
@@ -428,8 +553,7 @@ class _OverlayLyricPage extends StatelessWidget {
           color: Colors.transparent,
           child: Center(
             child: Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               decoration: BoxDecoration(
                 color: scheme.surface.withValues(alpha: 0.85),
                 borderRadius: BorderRadius.circular(12),
@@ -454,7 +578,6 @@ class _OverlayLyricPage extends StatelessWidget {
   }
 }
 
-
 /// 启动后调度 NetMeta 后台回填（筛选/排序数据源，一次即可）。
 class _NetMetaBackfillScheduler extends StatefulWidget {
   const _NetMetaBackfillScheduler({required this.child});
@@ -476,11 +599,8 @@ class _NetMetaBackfillSchedulerState extends State<_NetMetaBackfillScheduler> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         Future<void>.delayed(const Duration(seconds: 8), () async {
           bool _needsCover(LibraryProvider lib, String rj) {
-            final w = lib.works
-                .where((x) => x.rjCode == rj)
-                .firstOrNull;
-            return w != null &&
-                w.coverSource == CoverSource.placeholder;
+            final w = lib.works.where((x) => x.rjCode == rj).firstOrNull;
+            return w != null && w.coverSource == CoverSource.placeholder;
           }
 
           try {
@@ -497,9 +617,9 @@ class _NetMetaBackfillSchedulerState extends State<_NetMetaBackfillScheduler> {
             final missing = library.works
                 .where((w) => w.rjCode != null)
                 .map((w) => w.rjCode!)
-                .where((rj) =>
-                    !existing.contains(rj) ||
-                    _needsCover(library, rj))
+                .where(
+                  (rj) => !existing.contains(rj) || _needsCover(library, rj),
+                )
                 .toList();
             if (missing.isEmpty) return;
             debugPrint('[NetMeta] 后台回填 ${missing.length} 个作品');
@@ -516,187 +636,51 @@ class _NetMetaBackfillSchedulerState extends State<_NetMetaBackfillScheduler> {
   }
 }
 
+class _GlobalMiniPlayer extends StatelessWidget {
+  const _GlobalMiniPlayer({required this.child});
 
+  final Widget child;
 
-/// 全局悬浮播放按钮（2026-09-05 结构重做）：
-/// 右下角圆形 62dp，不遮挡正文排版：
-/// - 单击 = 进入全屏播放页（rootNavigatorKey 跳转，稳定）
-/// - 双击 = 播放 / 暂停
-/// - 中心图标只读显示播放状态；外圈 = 播放进度
-/// 挂在 MaterialApp.builder 顶层，稳定覆盖所有页面最上层
-/// （全屏播放页自身与需要净空的页面除外）。
-class _GlobalPlayerOrb extends StatefulWidget {
-  const _GlobalPlayerOrb();
-
-  @override
-  State<_GlobalPlayerOrb> createState() => _GlobalPlayerOrbState();
-}
-
-class _GlobalPlayerOrbState extends State<_GlobalPlayerOrb>
-    with WidgetsBindingObserver {
-  Duration _position = Duration.zero;
-  Duration? _duration;
-  bool _lastVisible = false;
-  double? _x;
-  double? _y;
-  static bool _hinted = false;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _routeObserver.version.addListener(_onRouteChanged);
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _routeObserver.version.removeListener(_onRouteChanged);
-    super.dispose();
-  }
-
-  void _onRouteChanged() {
-    if (mounted) setState(() {});
-  }
-
-  void _openPlayer() {
-    debugPrint('[Orb] openPlayer push via rootKey');
-    rootNavigatorKey.currentState?.push(
-      MaterialPageRoute<void>(
-        settings: const RouteSettings(name: 'AudioPlayer'),
-        builder: (context) => const AudioPlayerScreen(),
-      ),
-    );
-  }
-
-  void _togglePlay() {
-    final audio = context.read<AudioPlayerProvider>();
-    if (audio.isPlaying) {
-      audio.pause();
-    } else {
-      audio.play();
-    }
+  void _openPlayer(BuildContext context) {
+    final navigator = rootNavigatorKey.currentState;
+    if (navigator != null) AudioPlayerScreen.open(navigator, context: context);
   }
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final audio = context.watch<AudioPlayerProvider>();
-    final hasTrack = audio.currentTrack != null;
-    final topIsPlayer = _routeObserver.topRouteName == 'AudioPlayer';
-    final playerOn = AudioPlayerScreen.active || topIsPlayer;
-    final held = MiniPlayerController.holdCount.value > 0;
-    final visible = hasTrack && !playerOn && !held;
-    if (!visible) {
-      if (_lastVisible) debugPrint('[Orb] HIDE');
-      _lastVisible = false;
-      return const SizedBox.shrink();
-    }
-    if (!_lastVisible) debugPrint('[Orb] SHOW track=${audio.currentTrack?.title}');
-    _lastVisible = true;
-    if (!_hinted) {
-      _hinted = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        try {
-          rootMessengerKey.currentState?.showSnackBar(
-            const SnackBar(
-              content: Text('悬浮按钮：单击进全屏播放器，双击播放/暂停'),
-              duration: Duration(seconds: 3),
-            ),
-          );
-        } catch (_) {}
-      });
-    }
-    final orbSize = 62.0;
-    final progress = _duration == null || _duration!.inMilliseconds == 0
-        ? 0.0
-        : (_position.inMilliseconds / _duration!.inMilliseconds)
-            .clamp(0.0, 1.0);
-    final playing = audio.isPlaying;
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final w = constraints.maxWidth;
-        final h = constraints.maxHeight;
-        if (w <= 0 || h <= 0) return const SizedBox.shrink();
-        final maxLeft = (w - orbSize - 8).toDouble();
-        final maxTop = (h - orbSize - 16).toDouble();
-        // 初始位置：右下角（避开底部导航，留 ~96dp）。
-        _x ??= w - orbSize - 14;
-        _y ??= h - orbSize - 96;
-        final x = _x!.clamp(8.0, maxLeft < 8 ? 8.0 : maxLeft);
-        final y = _y!.clamp(12.0, maxTop < 12 ? 12.0 : maxTop);
-        return Stack(
-          children: [
-            Positioned(
-              left: x,
-              top: y,
-              child: GestureDetector(
-                onTap: _openPlayer,
-                onDoubleTap: _togglePlay,
-                onPanUpdate: (d) {
-                  setState(() {
-                    final nx = x + d.delta.dx;
-                    final ny = y + d.delta.dy;
-                    _x = nx.clamp(8.0, maxLeft < 8 ? 8.0 : maxLeft);
-                    _y = ny.clamp(12.0, maxTop < 12 ? 12.0 : maxTop);
-                  });
-                },
-                onPanEnd: (_) {
-                  // 松手吸附左右边缘（贴边），竖直保留当前位置。
-                  setState(() {
-                    final center = _x! + orbSize / 2;
-                    _x = center < w / 2 ? 8.0 : (w - orbSize - 8).toDouble();
-                  });
-                },
-                child: SizedBox(
-                  width: orbSize,
-                  height: orbSize,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      StreamBuilder<Duration>(
-                        stream: audio.positionStream,
-                        builder: (context, snapshot) {
-                          _position = snapshot.data ?? _position;
-                          return SizedBox.expand(
-                            child: CircularProgressIndicator(
-                              value: progress,
-                              strokeWidth: 4,
-                              strokeCap: StrokeCap.round,
-                              backgroundColor:
-                                  scheme.surfaceContainerHighest,
-                              color: scheme.primary,
-                            ),
-                          );
-                        },
-                      ),
-                      IgnorePointer(
-                        child: Material(
-                          color: scheme.surface.withValues(alpha: 0.95),
-                          shape: const CircleBorder(),
-                          elevation: 6,
-                          child: SizedBox(
-                            width: 46,
-                            height: 46,
-                            child: Icon(
-                              playing
-                                  ? Icons.pause_rounded
-                                  : Icons.play_arrow_rounded,
-                              size: 28,
-                              color: scheme.primary,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+    final track = audio.currentTrack;
+    final glass = context.watch<UiSettingsProvider>().useLiquidGlass;
+    final title = track == null
+        ? ''
+        : context.watch<PrivacyModeStore>().current.titleOverride() ??
+              track.title;
+    return PlaybackBarHost(
+      routes: _routeObserver,
+      hasTrack: track != null,
+      rootLiquidGlass: glass,
+      title: title,
+      playing: audio.isPlaying,
+      onOpen: () => _openPlayer(context),
+      onToggle: () => audio.isPlaying ? audio.pause() : audio.play(),
+      onNext: audio.skipToNext,
+      progressIndicator: StreamBuilder<Duration>(
+        stream: audio.positionStream,
+        builder: (context, snapshot) {
+          final duration = audio.duration?.inMilliseconds ?? 0;
+          return LinearProgressIndicator(
+            value: duration <= 0
+                ? 0
+                : ((snapshot.data?.inMilliseconds ?? 0) / duration).clamp(
+                    0.0,
+                    1.0,
                   ),
-                ),
-              ),
-            ),
-          ],
-        );
-      },
+            minHeight: 2,
+            backgroundColor: Colors.transparent,
+          );
+        },
+      ),
+      child: child,
     );
-}
+  }
 }

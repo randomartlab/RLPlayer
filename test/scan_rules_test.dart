@@ -39,7 +39,14 @@ void main() {
 
   group('classifyFile（文件分类）', () {
     test('音频扩展名', () {
-      for (final name in ['a.mp3', 'b.M4A', 'c.flac', 'd.wav', 'e.ogg', 'f.opus']) {
+      for (final name in [
+        'a.mp3',
+        'b.M4A',
+        'c.flac',
+        'd.wav',
+        'e.ogg',
+        'f.opus',
+      ]) {
         expect(classifyFile(name), FileClass.audio);
       }
     });
@@ -76,19 +83,13 @@ void main() {
       expect(result['02.mp3'], '02.lrc');
     });
 
-    test('第二优先：唯一音频 ↔ 唯一旁车文件', () {
-      final result = associateSameName(
-        ['01.mp3'],
-        ['lyrics.lrc'],
-      );
-      expect(result['01.mp3'], 'lyrics.lrc');
+    test('唯一音频和唯一旁车文件不同名时不自动关联', () {
+      final result = associateSameName(['01.mp3'], ['lyrics.lrc']);
+      expect(result, isEmpty);
     });
 
     test('多音频 + 无同名 → 不关联', () {
-      final result = associateSameName(
-        ['01.mp3', '02.mp3'],
-        ['lyrics.lrc'],
-      );
+      final result = associateSameName(['01.mp3', '02.mp3'], ['lyrics.lrc']);
       expect(result, isEmpty);
     });
   });
@@ -100,24 +101,24 @@ void main() {
       final path = _tmp.path + '/' + name.replaceAll('/', '_');
       final f = File(path)..createSync(recursive: true);
       f.writeAsBytesSync(
-          [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] + List.filled(100, 0));
+        [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] + List.filled(100, 0),
+      );
       return path;
     }
+
     CoverCandidate candidate(
       String name, {
       int size = 1000,
       int depth = 0,
       bool sameName = false,
-    }) =>
-        CoverCandidate(
-          relativePath: name,
-          absolutePath: _img(name),
-          baseName: name.split('.').first.toLowerCase(),
-          sizeBytes: size,
-          depth: depth,
-          sameNameAsAudio: sameName,
-        );
-
+    }) => CoverCandidate(
+      relativePath: name,
+      absolutePath: _img(name),
+      baseName: name.split('.').first.toLowerCase(),
+      sizeBytes: size,
+      depth: depth,
+      sameNameAsAudio: sameName,
+    );
 
     test('优先级 1：cover/folder 命名优先', () {
       final picked = pickLocalCover([
@@ -192,7 +193,18 @@ void main() {
 
     test('Shift-JIS 回退命中', () {
       // "こんにちは" 的 Shift-JIS 字节。
-      const shiftJisBytes = [0x82, 0xB1, 0x82, 0xF1, 0x82, 0xC9, 0x82, 0xBF, 0x82, 0xCD];
+      const shiftJisBytes = [
+        0x82,
+        0xB1,
+        0x82,
+        0xF1,
+        0x82,
+        0xC9,
+        0x82,
+        0xBF,
+        0x82,
+        0xCD,
+      ];
       final text = decodeTextWithFallback(shiftJisBytes);
       expect(text, 'こんにちは');
     });

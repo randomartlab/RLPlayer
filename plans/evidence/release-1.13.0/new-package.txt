@@ -1,0 +1,3 @@
+    versionCode=4046 minSdk=26 targetSdk=36
+    versionName=1.13.0
+      firstInstallTime=2026-12-20 21:29:13

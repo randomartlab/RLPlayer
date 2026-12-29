@@ -14,6 +14,8 @@
 library;
 
 import 'dart:io';
+import 'dart:convert';
+import 'package:crypto/crypto.dart';
 
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -21,10 +23,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/subtitle_entry.dart';
 import '../models/work.dart';
 import 'local_library_database.dart';
-import 'scan_rules.dart' show rjPattern, isHiddenEntry, compareNatural;
+import 'scan_rules.dart' show isHiddenEntry, compareNatural;
 import 'storage_permission.dart';
+import 'work_identity.dart';
 import 'subtitle_archive.dart';
 import 'subtitle_matcher.dart';
+import 'app_directories.dart';
 
 /// 条目类型与来源定义在 `models/subtitle_entry.dart`（DB 层也要读写它，
 /// 留在服务层会让 DAO 反向依赖服务层）。这里转出，调用方一处 import 即可。
@@ -38,9 +42,7 @@ const String mumuSharedRoot = '/mnt/shared/MuMu12Shared';
 
 /// 从路径里抽作品号（目录名或文件名含 RJ/BJ/VJ 数字即可）。
 String? workKeyOfPath(String path) {
-  final match = rjPattern.firstMatch(path);
-  if (match == null) return null;
-  return match.group(0)!.toUpperCase();
+  return workKeyInPath(path);
 }
 
 /// 构造条目并**当场**算出 workKey / matchKey（这两列进 `subtitle_entries`
@@ -55,24 +57,24 @@ SubtitleEntry makeEntry({
   required DateTime modifiedAt,
   required SubtitleSource source,
   String relativePath = '',
-}) =>
-    SubtitleEntry(
-      path: path,
-      name: name,
-      directory: directory,
-      relativePath: relativePath,
-      sizeBytes: sizeBytes,
-      modifiedAt: modifiedAt,
-      source: source,
-      workKey: workKeyOfPath(path) ?? workKeyOfPath(name),
-      matchKey: subtitleMatchKey(name),
-    );
+}) => SubtitleEntry(
+  path: path,
+  name: name,
+  directory: directory,
+  relativePath: relativePath,
+  sizeBytes: sizeBytes,
+  modifiedAt: modifiedAt,
+  source: source,
+  workKey: workKeyOfPath(path) ?? workKeyOfPath(name),
+  matchKey: subtitleMatchKey(name),
+);
 
 /// 中央库目录（解析顺序：用户覆盖 → 标准公共目录 → 模拟器共享挂载）。
 class SubtitleLibraryDirectory {
   /// 默认公共目录（用户可在设置里改，见 [override]）。
-  static const String defaultPublicRoot =
-      '$defaultStorageRoot/RLPlayer/Subtitles';
+  static String get defaultPublicRoot => Platform.isMacOS
+      ? AppDirectories.subtitleRoot
+      : '$defaultStorageRoot/RLPlayer/Subtitles';
 
   static const String mumuRootPath = '$mumuSharedRoot/RLPlayer/Subtitles';
 
@@ -99,9 +101,13 @@ class SubtitleLibraryDirectory {
   /// 自动回落默认根，而不是让字幕库整页打不开。
   static Future<String> resolve() async {
     final override = await savedOverride();
-    if (override != null && await canListDirectory(override)) {
+    if (override != null) {
+      if (!await canListDirectory(override)) {
+        throw const SubtitleLibraryException('选定字幕库目录暂不可用，已保留原索引；请恢复目录或重新选择');
+      }
       return override;
     }
+    if (Platform.isMacOS) return defaultPublicRoot;
     // 模拟器：标准共享存储对 App 不可见（FUSE），用 9p 挂载点。
     if (!await canListDirectory(defaultStorageRoot) &&
         Directory(mumuSharedRoot).existsSync()) {
@@ -127,29 +133,31 @@ class SubtitleLibraryDirectory {
 /// 靠这一次扫盘收进列表并同步进行，所以不存在"列表有但打不开"或
 /// "文件删了列表还在"的窗口。表的作用是让层级/搜索/统计走 SQL 而不是
 /// 每次全表重排，见 [libraryEntriesFromIndex]。
-Future<List<SubtitleEntry>> listLibraryEntries(
-    {LocalLibraryDatabase? db}) async {
+Future<List<SubtitleEntry>> listLibraryEntries({
+  LocalLibraryDatabase? db,
+}) async {
   final root = await SubtitleLibraryDirectory.resolve();
   final dir = Directory(root);
   if (!await dir.exists()) return const [];
   final out = <SubtitleEntry>[];
   try {
-    await for (final entity
-        in dir.list(recursive: true, followLinks: false)) {
+    await for (final entity in dir.list(recursive: true, followLinks: false)) {
       if (entity is! File) continue;
       final name = p.basename(entity.path);
       if (isHiddenEntry(name)) continue;
       if (!isSubtitleFileName(name)) continue;
       final stat = await entity.stat();
-      out.add(makeEntry(
-        path: entity.path,
-        name: name,
-        directory: _relativeDir(root, entity.path),
-        relativePath: _relative(root, entity.path),
-        sizeBytes: stat.size,
-        modifiedAt: stat.modified,
-        source: SubtitleSource.library,
-      ));
+      out.add(
+        makeEntry(
+          path: entity.path,
+          name: name,
+          directory: _relativeDir(root, entity.path),
+          relativePath: _relative(root, entity.path),
+          sizeBytes: stat.size,
+          modifiedAt: stat.modified,
+          source: SubtitleSource.library,
+        ),
+      );
     }
   } catch (e) {
     // 目录不可读（换机后覆盖项指向没插上的卡）：交回空列表，
@@ -190,16 +198,23 @@ Future<({int count, int bytes})> libraryIndexStats(LocalLibraryDatabase db) =>
 ///
 /// sidecar 不进表（它是 `file_nodes` 的派生数据，写进去等于造第二个
 /// 会漂移的真相来源，重扫后两处不一致）。
-Future<void> _syncUpsert(LocalLibraryDatabase? db, List<SubtitleEntry> entries) async {
+Future<void> _syncUpsert(
+  LocalLibraryDatabase? db,
+  List<SubtitleEntry> entries,
+) async {
   if (db == null) return;
-  final libraryOnly =
-      entries.where((e) => e.source == SubtitleSource.library).toList();
+  final libraryOnly = entries
+      .where((e) => e.source == SubtitleSource.library)
+      .toList();
   if (libraryOnly.isEmpty) return;
   await db.upsertSubtitleEntries(libraryOnly);
 }
 
 /// 删除/改名/移动后的增量同步（[oldPaths] = 要从表里消失的旧路径）。
-Future<void> _syncRemove(LocalLibraryDatabase? db, List<String> oldPaths) async {
+Future<void> _syncRemove(
+  LocalLibraryDatabase? db,
+  List<String> oldPaths,
+) async {
   if (db == null || oldPaths.isEmpty) return;
   await db.deleteSubtitleEntriesAt(oldPaths);
 }
@@ -234,14 +249,16 @@ List<SubtitleEntry> sidecarEntries(Iterable<FileNode> nodes) {
       }
       if (stat.type == FileSystemEntityType.notFound) continue;
       final name = p.basename(path);
-      out.add(makeEntry(
-        path: path,
-        name: name,
-        directory: p.dirname(path),
-        sizeBytes: stat.size,
-        modifiedAt: stat.modified,
-        source: SubtitleSource.sidecar,
-      ));
+      out.add(
+        makeEntry(
+          path: path,
+          name: name,
+          directory: p.dirname(path),
+          sizeBytes: stat.size,
+          modifiedAt: stat.modified,
+          source: SubtitleSource.sidecar,
+        ),
+      );
     }
   }
   out.sort((a, b) => compareNatural(a.path, b.path));
@@ -271,8 +288,9 @@ List<SubtitleEntry> mergeEntries(
   // 排序第一键是来源优先级：`matchLibraryEntryFor` 取的是**第一个命中项**，
   // 所以 T-B08 的"谁优先"必须由列表顺序表达，光靠分组显示不算。
   int rankOf(SubtitleEntry e) {
-    final preferred =
-        libraryFirst ? SubtitleSource.library : SubtitleSource.sidecar;
+    final preferred = libraryFirst
+        ? SubtitleSource.library
+        : SubtitleSource.sidecar;
     return e.source == preferred ? 0 : 1;
   }
 
@@ -288,15 +306,16 @@ List<SubtitleEntry> mergeEntries(
 }
 
 /// 关键词过滤（大小写不敏感，同时命中文件名与相对路径）。
-List<SubtitleEntry> filterEntries(
-    List<SubtitleEntry> entries, String keyword) {
+List<SubtitleEntry> filterEntries(List<SubtitleEntry> entries, String keyword) {
   final q = keyword.trim().toLowerCase();
   if (q.isEmpty) return entries;
   return entries
-      .where((e) =>
-          e.name.toLowerCase().contains(q) ||
-          e.relativePath.toLowerCase().contains(q) ||
-          (e.workKey?.toLowerCase().contains(q) ?? false))
+      .where(
+        (e) =>
+            e.name.toLowerCase().contains(q) ||
+            e.relativePath.toLowerCase().contains(q) ||
+            (e.workKey?.toLowerCase().contains(q) ?? false),
+      )
       .toList();
 }
 
@@ -314,6 +333,9 @@ class SubtitleImportResult {
     this.failed = const [],
     this.rejectedCount = 0,
     this.firstRejectReason,
+    this.importedCount,
+    this.duplicateCount = 0,
+    this.state = 'completed',
   });
 
   final List<SubtitleEntry> imported;
@@ -323,11 +345,17 @@ class SubtitleImportResult {
   final int rejectedCount;
   final String? firstRejectReason;
 
-  int get count => imported.length;
-  bool get isEmpty => imported.isEmpty;
+  final int? importedCount;
+  final int duplicateCount;
+  final String state;
+  int get count => importedCount ?? imported.length;
+  bool get isEmpty => count == 0;
 
   String get summary {
-    if (failed.isEmpty && rejectedCount == 0) return '已导入 $count 条字幕';
+    if (state == 'paused' || state == 'interrupted')
+      return '任务已暂停，已保存 $count 条，可继续';
+    if (failed.isEmpty && rejectedCount == 0)
+      return '已导入 $count 条字幕${duplicateCount > 0 ? '，已存在 $duplicateCount 条' : ''}';
     final reject = rejectedCount > 0 ? '，跳过 $rejectedCount 条' : '';
     final err = failed.isNotEmpty ? '，${failed.length} 条失败' : '';
     return '已导入 $count 条$reject$err';
@@ -341,8 +369,11 @@ class SubtitleImportResult {
 ///
 /// 索引同步放在函数内部而不是交回调用方：漏一处就会让 `subtitle_entries`
 /// 与磁盘长期不一致，而这类不一致表现为"导入的字幕在列表里看不见"。
-Future<SubtitleEntry> adoptIntoLibrary(String sourcePath,
-    {String? preferredName, LocalLibraryDatabase? db}) async {
+Future<SubtitleEntry> adoptIntoLibrary(
+  String sourcePath, {
+  String? preferredName,
+  LocalLibraryDatabase? db,
+}) async {
   final root = await SubtitleLibraryDirectory.ensure();
   final src = File(sourcePath);
   if (!await src.exists()) {
@@ -372,8 +403,10 @@ Future<SubtitleEntry> adoptIntoLibrary(String sourcePath,
 }
 
 /// 单文件导入（多选）。
-Future<SubtitleImportResult> importFiles(List<String> paths,
-    {LocalLibraryDatabase? db}) async {
+Future<SubtitleImportResult> importFiles(
+  List<String> paths, {
+  LocalLibraryDatabase? db,
+}) async {
   final imported = <SubtitleEntry>[];
   final failed = <String>[];
   for (final path in paths) {
@@ -388,8 +421,10 @@ Future<SubtitleImportResult> importFiles(List<String> paths,
 
 /// 整文件夹导入：保留库内子目录结构（散在 `AudioWorks/` 里的字幕
 /// 拷进来后仍按原层级放，便于按作品浏览）。
-Future<SubtitleImportResult> importFolder(String folderPath,
-    {LocalLibraryDatabase? db}) async {
+Future<SubtitleImportResult> importFolder(
+  String folderPath, {
+  LocalLibraryDatabase? db,
+}) async {
   final dir = Directory(folderPath);
   if (!await dir.exists()) {
     throw SubtitleLibraryException('目录不存在：${p.basename(folderPath)}');
@@ -411,15 +446,17 @@ Future<SubtitleImportResult> importFolder(String folderPath,
       final unique = await _uniquePath(File(destPath));
       await entity.copy(unique.path);
       final stat = await unique.stat();
-      imported.add(makeEntry(
-        path: unique.path,
-        name: p.basename(unique.path),
-        directory: _relativeDir(root.path, unique.path),
-        relativePath: _relative(root.path, unique.path),
-        sizeBytes: stat.size,
-        modifiedAt: stat.modified,
-        source: SubtitleSource.library,
-      ));
+      imported.add(
+        makeEntry(
+          path: unique.path,
+          name: p.basename(unique.path),
+          directory: _relativeDir(root.path, unique.path),
+          relativePath: _relative(root.path, unique.path),
+          sizeBytes: stat.size,
+          modifiedAt: stat.modified,
+          source: SubtitleSource.library,
+        ),
+      );
     } catch (e) {
       failed.add('$rel：$e');
     }
@@ -464,8 +501,10 @@ Future<SubtitleImportResult> importText({
 }
 
 /// 压缩包导入：安全层见 `subtitle_archive.dart`，这里只做落盘与结果汇总。
-Future<SubtitleImportResult> importArchiveFile(String zipPath,
-    {LocalLibraryDatabase? db}) async {
+Future<SubtitleImportResult> importArchiveFile(
+  String zipPath, {
+  LocalLibraryDatabase? db,
+}) async {
   final file = File(zipPath);
   if (!await file.exists()) {
     throw SubtitleLibraryException('压缩包不存在：${p.basename(zipPath)}');
@@ -474,11 +513,15 @@ Future<SubtitleImportResult> importArchiveFile(String zipPath,
   final archive = decodeArchiveBytes(bytes);
   final stats = ArchivePlanStats();
   final plan = planArchive(
-      archive: archive, sourceArchive: p.basename(zipPath), stats: stats);
+    archive: archive,
+    sourceArchive: p.basename(zipPath),
+    stats: stats,
+  );
   if (plan.entries.isEmpty) {
     return SubtitleImportResult(
       imported: const [],
-      rejectedCount: stats.skippedExtension +
+      rejectedCount:
+          stats.skippedExtension +
           stats.skippedUnsafe +
           stats.skippedTooBig +
           stats.skippedEmpty,
@@ -496,19 +539,25 @@ Future<SubtitleImportResult> importArchiveFile(String zipPath,
     if (createFolder && work != stem) stem,
   ].join('/');
   final written = await writeArchivePlan(
-      plan: plan, destRoot: root, folderPrefix: prefix, stats: stats);
+    plan: plan,
+    destRoot: root,
+    folderPrefix: prefix,
+    stats: stats,
+  );
   final imported = <SubtitleEntry>[];
   for (final path in written) {
     final stat = await File(path).stat();
-    imported.add(makeEntry(
-      path: path,
-      name: p.basename(path),
-      directory: _relativeDir(root.path, path),
-      relativePath: _relative(root.path, path),
-      sizeBytes: stat.size,
-      modifiedAt: stat.modified,
-      source: SubtitleSource.library,
-    ));
+    imported.add(
+      makeEntry(
+        path: path,
+        name: p.basename(path),
+        directory: _relativeDir(root.path, path),
+        relativePath: _relative(root.path, path),
+        sizeBytes: stat.size,
+        modifiedAt: stat.modified,
+        source: SubtitleSource.library,
+      ),
+    );
   }
   await _syncUpsert(db, imported);
   final failed = <String>[];
@@ -518,7 +567,8 @@ Future<SubtitleImportResult> importArchiveFile(String zipPath,
   return SubtitleImportResult(
     imported: imported,
     failed: failed,
-    rejectedCount: stats.skippedExtension +
+    rejectedCount:
+        stats.skippedExtension +
         stats.skippedUnsafe +
         stats.skippedTooBig +
         stats.skippedEmpty,
@@ -554,8 +604,10 @@ Future<({int count, int bytes, int folders})> libraryStats() async {
 }
 
 /// 删除一条（中央库条目真删文件；sidecar 条目不动——那是用户自己的音频目录）。
-Future<bool> deleteEntry(SubtitleEntry entry,
-    {LocalLibraryDatabase? db}) async {
+Future<bool> deleteEntry(
+  SubtitleEntry entry, {
+  LocalLibraryDatabase? db,
+}) async {
   if (entry.source != SubtitleSource.library) return false;
   final file = File(entry.path);
   if (!await file.exists()) {
@@ -565,6 +617,7 @@ Future<bool> deleteEntry(SubtitleEntry entry,
     return false;
   }
   await file.delete();
+  await _removeMetadata(entry);
   await _syncRemove(db, [entry.path]);
   return true;
 }
@@ -573,8 +626,10 @@ Future<bool> deleteEntry(SubtitleEntry entry,
 ///
 /// 逐条走 [deleteEntry]，索引清理由它负责（包含"文件本就不存在"那一类
 /// 残行），这里不再补一遍，避免出现两处各自决定何时离表。
-Future<List<String>> deleteEntries(List<SubtitleEntry> entries,
-    {LocalLibraryDatabase? db}) async {
+Future<List<String>> deleteEntries(
+  List<SubtitleEntry> entries, {
+  LocalLibraryDatabase? db,
+}) async {
   final removed = <String>[];
   for (final entry in entries) {
     if (await deleteEntry(entry, db: db)) removed.add(entry.path);
@@ -583,8 +638,11 @@ Future<List<String>> deleteEntries(List<SubtitleEntry> entries,
 }
 
 /// 重命名（保持扩展名不变：用户输入的裸名自动补回原扩展）。
-Future<SubtitleEntry> renameEntry(SubtitleEntry entry, String newName,
-    {LocalLibraryDatabase? db}) async {
+Future<SubtitleEntry> renameEntry(
+  SubtitleEntry entry,
+  String newName, {
+  LocalLibraryDatabase? db,
+}) async {
   if (entry.source != SubtitleSource.library) {
     throw const SubtitleLibraryException('同目录字幕不支持改名（改的是音频同目录的真实文件名）');
   }
@@ -603,7 +661,7 @@ Future<SubtitleEntry> renameEntry(SubtitleEntry entry, String newName,
   await src.rename(dest.path);
   final root = await SubtitleLibraryDirectory.resolve();
   final stat = await dest.stat();
-  final renamed = makeEntry(
+  var renamed = makeEntry(
     path: dest.path,
     name: p.basename(dest.path),
     directory: _relativeDir(root, dest.path),
@@ -614,14 +672,22 @@ Future<SubtitleEntry> renameEntry(SubtitleEntry entry, String newName,
   );
   // 改名会改 match_key（基础名变了），所以是删旧行 + 插新行，
   // 不能只 UPDATE path：旧的基础名还挂在表里会让字幕匹配到已消失的名字。
-  await _syncRemove(db, [entry.path]);
-  await _syncUpsert(db, [renamed]);
+  renamed = renamed.copyWith(workKey: entry.workKey, libraryRoot: root);
+  await _writeMetadata(renamed);
+  if (db != null) {
+    await db.subtitles.relocate(entry.path, renamed);
+  }
+  await _removeMetadata(entry);
+
   return renamed;
 }
 
 /// 移动到库内某子目录（[targetRelativeDir] '' = 库根）。
-Future<SubtitleEntry> moveEntry(SubtitleEntry entry, String targetRelativeDir,
-    {LocalLibraryDatabase? db}) async {
+Future<SubtitleEntry> moveEntry(
+  SubtitleEntry entry,
+  String targetRelativeDir, {
+  LocalLibraryDatabase? db,
+}) async {
   if (entry.source != SubtitleSource.library) {
     throw const SubtitleLibraryException('同目录字幕不能移动（移动会破坏它与音轨的同目录关系）');
   }
@@ -631,13 +697,14 @@ Future<SubtitleEntry> moveEntry(SubtitleEntry entry, String targetRelativeDir,
   if (!await src.exists()) {
     throw SubtitleLibraryException('文件已不存在：${entry.name}');
   }
-  final destDir =
-      safeDir.isEmpty ? root.path : p.join(root.path, safeDir.replaceAll('/', p.separator));
+  final destDir = safeDir.isEmpty
+      ? root.path
+      : p.join(root.path, safeDir.replaceAll('/', p.separator));
   await Directory(destDir).create(recursive: true);
   final dest = await _uniquePath(File(p.join(destDir, entry.name)));
   await src.rename(dest.path);
   final stat = await dest.stat();
-  final moved = makeEntry(
+  var moved = makeEntry(
     path: dest.path,
     name: p.basename(dest.path),
     directory: _relativeDir(root.path, dest.path),
@@ -648,9 +715,46 @@ Future<SubtitleEntry> moveEntry(SubtitleEntry entry, String targetRelativeDir,
   );
   // 移动不改文件名（match_key 不变），但 path/directory/relative_path 都变了，
   // 一样按删旧插新处理——path 是主键，没有"只更新一列"的必要。
-  await _syncRemove(db, [entry.path]);
-  await _syncUpsert(db, [moved]);
+  moved = moved.copyWith(workKey: entry.workKey, libraryRoot: root.path);
+  await _writeMetadata(moved);
+  if (db != null) {
+    await db.subtitles.relocate(entry.path, moved);
+  }
+  await _removeMetadata(entry);
+
   return moved;
+}
+
+Future<void> _writeMetadata(SubtitleEntry entry) async {
+  final root = entry.libraryRoot ?? await SubtitleLibraryDirectory.resolve();
+  final manifest = File(
+    p.join(
+      root,
+      '.rlplayer',
+      'metadata',
+      '${sha256.convert(utf8.encode(entry.path))}.json',
+    ),
+  );
+  await manifest.parent.create(recursive: true);
+  final tmp = File('${manifest.path}.part');
+  await tmp.writeAsString(
+    jsonEncode({
+      ...entry.toRow(),
+      'library_root': root,
+      'original_name': entry.matchingName,
+    }),
+    flush: true,
+  );
+  await tmp.rename(manifest.path);
+}
+
+Future<void> _removeMetadata(SubtitleEntry entry) async {
+  final root = entry.libraryRoot ?? await SubtitleLibraryDirectory.resolve();
+  final key = sha256.convert(utf8.encode(entry.path));
+  for (final folder in ['metadata', 'manifests']) {
+    final file = File(p.join(root, '.rlplayer', folder, '$key.json'));
+    if (await file.exists()) await file.delete();
+  }
 }
 
 /// 清洗库内相对目录（层级浏览点到的目录名直接来自 listLibraryFolders，
@@ -702,12 +806,32 @@ Future<SubtitleEntry> saveAdjustedLyrics({
   String? sourceName,
   LocalLibraryDatabase? db,
 }) async {
+  Future<SubtitleEntry> save() => _saveAdjustedLyrics(
+    lrcContent: lrcContent,
+    sourcePath: sourcePath,
+    sourceName: sourceName,
+    db: db,
+  );
+  return db == null ? save() : db.subtitles.serialized(save);
+}
+
+Future<SubtitleEntry> _saveAdjustedLyrics({
+  required String lrcContent,
+  required String sourcePath,
+  String? sourceName,
+  LocalLibraryDatabase? db,
+}) async {
   if (lrcContent.trim().isEmpty) {
     throw const SubtitleLibraryException('没有可保存的字幕内容');
   }
   final root = await SubtitleLibraryDirectory.ensure();
   final name = sourceName ?? p.basename(sourcePath);
-  final work = workKeyOfPath(sourcePath) ?? workKeyOfPath(name);
+  final stored = db == null
+      ? <SubtitleEntry>[]
+      : await db.subtitles.query(keyword: p.basename(sourcePath), limit: 100);
+  final effective = stored.where((e) => e.path == sourcePath).firstOrNull;
+  final work =
+      effective?.workKey ?? workKeyOfPath(sourcePath) ?? workKeyOfPath(name);
   // 扩展名一律换成 .lrc：调轴结果是平移后的时间轴，只有 LRC 这种
   // "每行一个时间戳"的文本格式能无损表达（ASS/VTT 的样式与净字符已在
   // 解析阶段丢掉，写回原格式会得到一份样式残缺的文件）。
@@ -721,7 +845,9 @@ Future<SubtitleEntry> saveAdjustedLyrics({
   final dirPath = work == null ? root.path : p.join(root.path, work);
   await Directory(dirPath).create(recursive: true);
   final dest = File(p.join(dirPath, fileName));
-  await dest.writeAsString(lrcContent, flush: true);
+  final temporary = File('${dest.path}.part');
+  await temporary.writeAsString(lrcContent, flush: true);
+  await temporary.rename(dest.path);
   final stat = await dest.stat();
   final entry = makeEntry(
     path: dest.path,
@@ -740,7 +866,9 @@ Future<SubtitleEntry> saveAdjustedLyrics({
 ///
 /// 候选顺序即优先级：调用方按设置把中央库或同目录放前面。
 SubtitleEntry? matchLibraryEntryFor(
-    String audioName, List<SubtitleEntry> candidates) {
+  String audioName,
+  List<SubtitleEntry> candidates,
+) {
   if (audioName.isEmpty || candidates.isEmpty) return null;
-  return matchSubtitleFor(audioName, candidates, nameOf: (e) => e.name);
+  return matchSubtitleFor(audioName, candidates, nameOf: (e) => e.matchingName);
 }

@@ -3,6 +3,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'dart:io';
 
 import '../utils/ui_tokens.dart';
 
@@ -16,8 +17,25 @@ class HelpScreen extends StatelessWidget {
       appBar: AppBar(title: const Text('帮助与指南')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(
-            UiSpacing.large, UiSpacing.small, UiSpacing.large, UiSpacing.xLarge),
+          UiSpacing.large,
+          UiSpacing.small,
+          UiSpacing.large,
+          UiSpacing.xLarge,
+        ),
         children: [
+          if (Platform.isMacOS)
+            _Section(
+              scheme: scheme,
+              title: 'Mac 操作',
+              items: const [
+                '⌘1 / ⌘2 / ⌘3 / ⌘4：在线、本地库、搜索、我的。',
+                '⌘P：播放或暂停；⌘← / ⌘→：上一曲、下一曲；⌘[：返回。',
+                '⌘,：设置。关闭主窗口后继续播放；点击 Dock 图标恢复窗口，⌘Q 退出。',
+                '选择本地目录或导入字幕时可使用 Finder，支持外置磁盘。',
+                '默认下载：~/Downloads/RLPlayer；默认字幕库：~/Music/RLPlayer/Subtitles。',
+                '悬浮歌词可拖动，在播放器里再次点击悬浮歌词按钮可关闭。',
+              ],
+            ),
           _Section(
             scheme: scheme,
             title: '一、本地音频识别与准备',
@@ -97,9 +115,7 @@ class HelpScreen extends StatelessWidget {
           _Section(
             scheme: scheme,
             title: '九、作品状态',
-            items: const [
-              '详情页「想听 / 在听 / 听过」+「评分」用于个人标记，本地保存。',
-            ],
+            items: const ['详情页「想听 / 在听 / 听过」+「评分」用于个人标记，本地保存。'],
           ),
           const SizedBox(height: UiSpacing.medium),
           Text(
@@ -113,7 +129,11 @@ class HelpScreen extends StatelessWidget {
 }
 
 class _Section extends StatelessWidget {
-  const _Section({required this.scheme, required this.title, required this.items});
+  const _Section({
+    required this.scheme,
+    required this.title,
+    required this.items,
+  });
 
   final ColorScheme scheme;
   final String title;
@@ -126,11 +146,14 @@ class _Section extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title,
-              style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: scheme.primary)),
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: scheme.primary,
+            ),
+          ),
           const SizedBox(height: UiSpacing.xSmall),
           for (final item in items)
             Padding(
@@ -151,8 +174,10 @@ class _Section extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Text(item,
-                        style: const TextStyle(fontSize: 13, height: 1.5)),
+                    child: Text(
+                      item,
+                      style: const TextStyle(fontSize: 13, height: 1.5),
+                    ),
                   ),
                 ],
               ),

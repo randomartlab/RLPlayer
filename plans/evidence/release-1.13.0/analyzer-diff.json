@@ -1,0 +1,1796 @@
+{
+  "status": "missing",
+  "diff": null,
+  "current": [
+    {
+      "severity": "info",
+      "file": "lib/main.dart",
+      "code": "no_leading_underscores_for_local_identifiers",
+      "message_sha256": "243e79fff9066da4de939e9f8cbe27c0cfe916b807f4bf5c3f051c186cb07b94",
+      "location": [
+        513,
+        16
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/main.dart",
+      "code": "unnecessary_import",
+      "message_sha256": "2d116a03db3b3ab5ad21d86a6b8b3d0fee795a0c6d5d5f7339c2d89340d6cc1f",
+      "location": [
+        7,
+        8
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/main.dart",
+      "code": "use_build_context_synchronously",
+      "message_sha256": "8f5d8abd9f5cfb883e27b45cbaa034230dac7762dcb0ddc62bf18d24d144fc85",
+      "location": [
+        519,
+        29
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/main.dart",
+      "code": "use_build_context_synchronously",
+      "message_sha256": "8f5d8abd9f5cfb883e27b45cbaa034230dac7762dcb0ddc62bf18d24d144fc85",
+      "location": [
+        520,
+        29
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/models/work_edition.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        53,
+        5
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/models/work_edition.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        59,
+        5
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/models/work_edition.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        83,
+        5
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/models/work_edition.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        85,
+        5
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/providers/audio_provider.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        280,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/providers/library_provider.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        514,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/providers/library_provider.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        647,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/providers/library_provider.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        649,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/providers/library_provider.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        651,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/providers/mirror_provider.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        737,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/providers/mirror_provider.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        861,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/providers/online_provider.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        50,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/providers/review_provider.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        107,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/providers/review_provider.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        136,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/providers/review_provider.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        138,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/providers/review_provider.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        146,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/providers/review_provider.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        148,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/providers/subtitle_library_provider.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        93,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/providers/subtitle_library_provider.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        149,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/downloads_screen.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        125,
+        31
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/favorites_tab.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        53,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/log_screen.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        82,
+        17
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/lyric_style_sheet.dart",
+      "code": "non_constant_identifier_names",
+      "message_sha256": "390ff9f7168104828f78dc102fe356ee42b87c0a9d8359b4569909b98f7e3d6d",
+      "location": [
+        117,
+        10
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/my_screen.dart",
+      "code": "unnecessary_underscores",
+      "message_sha256": "d4881db50365231b5dc5191c811e6299ad79a82093d75af8ffbc75bbf911f04b",
+      "location": [
+        178,
+        24
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/online_work_detail_screen.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        515,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/online_work_detail_screen.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        770,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/online_works_screen.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        461,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/online_works_screen.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        616,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/search_screen.dart",
+      "code": "use_build_context_synchronously",
+      "message_sha256": "8f5d8abd9f5cfb883e27b45cbaa034230dac7762dcb0ddc62bf18d24d144fc85",
+      "location": [
+        291,
+        20
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/server_playlists_tab.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        40,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/server_playlists_tab.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        60,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/server_playlists_tab.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        63,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/server_playlists_tab.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        76,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/server_playlists_tab.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        200,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/server_playlists_tab.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        230,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/server_playlists_tab.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        233,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/server_playlists_tab.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        246,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/server_playlists_tab.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        358,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/server_playlists_tab.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        382,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/server_playlists_tab.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        411,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/server_playlists_tab.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        458,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/server_playlists_tab.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        462,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/settings_screen.dart",
+      "code": "use_build_context_synchronously",
+      "message_sha256": "8f5d8abd9f5cfb883e27b45cbaa034230dac7762dcb0ddc62bf18d24d144fc85",
+      "location": [
+        571,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/status_tab.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        43,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/subtitle_preview_screen.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        60,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/video_preview_screen.dart",
+      "code": "library_private_types_in_public_api",
+      "message_sha256": "3132306a0395cdc35e7b4ec5985a0fa5532a5c767adefd0f923283782c1df192",
+      "location": [
+        37,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/video_preview_screen.dart",
+      "code": "unnecessary_underscores",
+      "message_sha256": "d4881db50365231b5dc5191c811e6299ad79a82093d75af8ffbc75bbf911f04b",
+      "location": [
+        261,
+        33
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/video_preview_screen.dart",
+      "code": "unnecessary_underscores",
+      "message_sha256": "d4881db50365231b5dc5191c811e6299ad79a82093d75af8ffbc75bbf911f04b",
+      "location": [
+        325,
+        41
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/work_detail_screen.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        816,
+        15
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/work_detail_screen.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        1321,
+        35
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/work_detail_screen.dart",
+      "code": "use_build_context_synchronously",
+      "message_sha256": "8f5d8abd9f5cfb883e27b45cbaa034230dac7762dcb0ddc62bf18d24d144fc85",
+      "location": [
+        425,
+        26
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/work_detail_screen.dart",
+      "code": "use_build_context_synchronously",
+      "message_sha256": "8f5d8abd9f5cfb883e27b45cbaa034230dac7762dcb0ddc62bf18d24d144fc85",
+      "location": [
+        532,
+        30
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/work_detail_screen.dart",
+      "code": "use_build_context_synchronously",
+      "message_sha256": "8f5d8abd9f5cfb883e27b45cbaa034230dac7762dcb0ddc62bf18d24d144fc85",
+      "location": [
+        538,
+        21
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/screens/works_screen.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        315,
+        13
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/app_log.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        56,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/app_log.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        184,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/audio_player_service.dart",
+      "code": "unnecessary_getters_setters",
+      "message_sha256": "6a5c88beaea6774d8295e6bc02e61e5a446d6200e6c378fd5d96e68c1670135d",
+      "location": [
+        221,
+        12
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/download_service.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        150,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/download_service.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        173,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/download_service.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        191,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/download_service.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        193,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/download_service.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        260,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/download_service.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        271,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/download_service.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        317,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/download_service.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        489,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/download_service.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        493,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/kikoeru_api_service.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        283,
+        15
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/kikoeru_api_service.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        297,
+        17
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/kikoeru_api_service.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        315,
+        13
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/kikoeru_api_service.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        349,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/kikoeru_api_service.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        351,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/kikoeru_api_service.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        725,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/kikoeru_api_service.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        816,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/kikoeru_api_service.dart",
+      "code": "use_null_aware_elements",
+      "message_sha256": "a2a12830b9e114aa2077127f950dae8be187a13ab3c8a29a8d9318f29f92f1fa",
+      "location": [
+        710,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/local_library_database.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        395,
+        13
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/local_library_database.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        399,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/local_library_scanner.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        141,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/local_library_scanner.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        259,
+        13
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/local_library_scanner.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        278,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/net_meta_service.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        97,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/net_meta_service.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        107,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/network_transport.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        15,
+        5
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/resumable_download.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        29,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/resumable_download.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        91,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/resumable_download.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        96,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/resumable_download.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        104,
+        15
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/resumable_download.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        133,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/scan_rules.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        341,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/scan_rules.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        348,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/storage_budget.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        32,
+        5
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/storage_permission.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        22,
+        5
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/subtitle_importer.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        112,
+        13
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/subtitle_importer.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        121,
+        13
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/subtitle_importer.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        272,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/subtitle_importer.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        328,
+        13
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/subtitle_importer.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        356,
+        13
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/subtitle_importer.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        673,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/subtitle_importer.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        698,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/subtitle_importer.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        793,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/subtitle_importer.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        799,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/subtitle_importer.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        801,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/subtitle_importer.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        867,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/subtitle_importer.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        871,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/subtitle_importer.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        1083,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/subtitle_importer.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        1141,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/subtitle_importer.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        1279,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/subtitle_importer.dart",
+      "code": "use_null_aware_elements",
+      "message_sha256": "a2a12830b9e114aa2077127f950dae8be187a13ab3c8a29a8d9318f29f92f1fa",
+      "location": [
+        1189,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/subtitle_library_service.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        356,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/subtitle_library_service.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        358,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/subtitle_matcher.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        155,
+        5
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/subtitle_matcher.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        174,
+        5
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/subtitle_store.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        520,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/subtitle_store.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        857,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/subtitle_store.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        946,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/subtitle_store.dart",
+      "code": "unnecessary_underscores",
+      "message_sha256": "d4881db50365231b5dc5191c811e6299ad79a82093d75af8ffbc75bbf911f04b",
+      "location": [
+        24,
+        70
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/subtitle_zip_reader.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        40,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/voice_cast.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        24,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/voice_cast.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        31,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/services/voice_cast.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "41309a09aa89d80cb79d611d9ad78a74fb710cb3496dfdfad828d217338ae389",
+      "location": [
+        8,
+        33
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/utils/playlist_display.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        63,
+        5
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/widgets/account_playlist_sheet.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        85,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/widgets/comment_section.dart",
+      "code": "use_build_context_synchronously",
+      "message_sha256": "8f5d8abd9f5cfb883e27b45cbaa034230dac7762dcb0ddc62bf18d24d144fc85",
+      "location": [
+        42,
+        22
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/widgets/desktop_shortcuts.dart",
+      "code": "void_checks",
+      "message_sha256": "9884969695e40752c42f5ffa683a3026476ea7db4be8b565211f42b7fd03024a",
+      "location": [
+        68,
+        70
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/widgets/player/lyric_view.dart",
+      "code": "prefer_null_aware_operators",
+      "message_sha256": "4ebc603bc78e79430a885fc693b42b56d7dfa875b521cfd1d7bc70270f1122f7",
+      "location": [
+        145,
+        15
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/widgets/player/playlist_dialog.dart",
+      "code": "sort_child_properties_last",
+      "message_sha256": "20092744f4675534df89f18c1fe6785cdde973ccd7bfa504a98e2c03a6a8f885",
+      "location": [
+        279,
+        15
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/widgets/player/playlist_dialog.dart",
+      "code": "sort_child_properties_last",
+      "message_sha256": "20092744f4675534df89f18c1fe6785cdde973ccd7bfa504a98e2c03a6a8f885",
+      "location": [
+        287,
+        15
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/widgets/storage_access_prompt.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        50,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/widgets/subtitle_badges.dart",
+      "code": "use_null_aware_elements",
+      "message_sha256": "a2a12830b9e114aa2077127f950dae8be187a13ab3c8a29a8d9318f29f92f1fa",
+      "location": [
+        33,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/widgets/subtitle_badges.dart",
+      "code": "use_null_aware_elements",
+      "message_sha256": "a2a12830b9e114aa2077127f950dae8be187a13ab3c8a29a8d9318f29f92f1fa",
+      "location": [
+        34,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/widgets/work_status_bar.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        63,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "lib/src/widgets/work_status_bar.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        177,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/account_api_test.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        142,
+        13
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/account_api_test.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        146,
+        13
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/browse_polish_test.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        112,
+        15
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/browse_polish_test.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        114,
+        15
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/browse_polish_test.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        120,
+        15
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/browse_refresh_regression_test.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        336,
+        17
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/browse_refresh_regression_test.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        343,
+        17
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/browse_refresh_regression_test.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "41309a09aa89d80cb79d611d9ad78a74fb710cb3496dfdfad828d217338ae389",
+      "location": [
+        201,
+        37
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/browse_refresh_regression_test.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "41309a09aa89d80cb79d611d9ad78a74fb710cb3496dfdfad828d217338ae389",
+      "location": [
+        205,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/browse_refresh_regression_test.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "41309a09aa89d80cb79d611d9ad78a74fb710cb3496dfdfad828d217338ae389",
+      "location": [
+        208,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/browse_refresh_regression_test.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "41309a09aa89d80cb79d611d9ad78a74fb710cb3496dfdfad828d217338ae389",
+      "location": [
+        288,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/browse_refresh_regression_test.dart",
+      "code": "depend_on_referenced_packages",
+      "message_sha256": "8e2c9f732bfffe790db2c9f2c082c66e366ed5f0f325d6d5a97028c38e90121f",
+      "location": [
+        5,
+        8
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/browse_refresh_regression_test.dart",
+      "code": "depend_on_referenced_packages",
+      "message_sha256": "989641a6ac781ae41b113c7a46deac951ea6f0fbc16cf29f6ae20df1c264589b",
+      "location": [
+        4,
+        8
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/cover_scroll_regression_test.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        142,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/download_library_test.dart",
+      "code": "unnecessary_import",
+      "message_sha256": "a8af68765b9d10b3a9a89c08d19125467d62b9d39e5aee59c415fc484c8990cb",
+      "location": [
+        1,
+        8
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/resumable_download_test.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        49,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/review_provider_test.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        63,
+        7
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/scan_rules_test.dart",
+      "code": "no_leading_underscores_for_local_identifiers",
+      "message_sha256": "2c037aaa40bf57c8f4644dea5165ea89322239315ccaeeb86c6d0f128971eb99",
+      "location": [
+        100,
+        12
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/scan_rules_test.dart",
+      "code": "no_leading_underscores_for_local_identifiers",
+      "message_sha256": "9c3f64fdde6fb890b70a77d5999a5f36e452ae07bd2931c8a8c2f3cbe25417b3",
+      "location": [
+        99,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/scan_rules_test.dart",
+      "code": "prefer_interpolation_to_compose_strings",
+      "message_sha256": "15bb28bab168c3b7fab05bf418fb692b6e0a51bc6f2951f9504f39311633720a",
+      "location": [
+        101,
+        20
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/search_actions_test.dart",
+      "code": "dangling_library_doc_comments",
+      "message_sha256": "b7902889313ee7238a7a20910e39b0bbeab23d161fa775ad93396c4d063b0487",
+      "location": [
+        1,
+        1
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/search_actions_test.dart",
+      "code": "prefer_function_declarations_over_variables",
+      "message_sha256": "e35a315c3e6b5f52e9fc0611e91529b1fae19f28046c35bb2493ae595846f6b0",
+      "location": [
+        194,
+        13
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/subtitle_overlay_alignment_test.dart",
+      "code": "avoid_print",
+      "message_sha256": "240979df75813ea7efb27b7a5be610af9d901671d71d36085082fe496f690f02",
+      "location": [
+        353,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/subtitle_overlay_alignment_test.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        329,
+        15
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/subtitle_overlay_alignment_test.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        350,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/subtitle_scale_test.dart",
+      "code": "avoid_print",
+      "message_sha256": "240979df75813ea7efb27b7a5be610af9d901671d71d36085082fe496f690f02",
+      "location": [
+        36,
+        15
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/subtitle_scale_test.dart",
+      "code": "avoid_print",
+      "message_sha256": "240979df75813ea7efb27b7a5be610af9d901671d71d36085082fe496f690f02",
+      "location": [
+        80,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/subtitle_scale_test.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        77,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/subtitle_upstream_regression_test.dart",
+      "code": "avoid_print",
+      "message_sha256": "240979df75813ea7efb27b7a5be610af9d901671d71d36085082fe496f690f02",
+      "location": [
+        592,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/subtitle_upstream_regression_test.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        215,
+        15
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "test/subtitle_upstream_regression_test.dart",
+      "code": "curly_braces_in_flow_control_structures",
+      "message_sha256": "399776f198b6e98cd0b3fb3be6855eb17a6f4b0a82658cd46aff7a57f912ca11",
+      "location": [
+        589,
+        11
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "third_party/just_audio/lib/just_audio.dart",
+      "code": "use_super_parameters",
+      "message_sha256": "487a267170464712a506cfb50585922402342c755d82687be90a8799ace00ad5",
+      "location": [
+        2904,
+        3
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "third_party/just_audio/lib/just_audio.dart",
+      "code": "use_super_parameters",
+      "message_sha256": "487a267170464712a506cfb50585922402342c755d82687be90a8799ace00ad5",
+      "location": [
+        3304,
+        3
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "third_party/just_audio/lib/just_audio.dart",
+      "code": "use_super_parameters",
+      "message_sha256": "487a267170464712a506cfb50585922402342c755d82687be90a8799ace00ad5",
+      "location": [
+        3389,
+        3
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "third_party/just_audio/lib/just_audio.dart",
+      "code": "use_super_parameters",
+      "message_sha256": "bb2da7b9edbed366333ba8845434f2a5235000a0e748c10f4e8e533afae6e89c",
+      "location": [
+        2726,
+        3
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "third_party/just_audio/lib/just_audio.dart",
+      "code": "use_super_parameters",
+      "message_sha256": "bb2da7b9edbed366333ba8845434f2a5235000a0e748c10f4e8e533afae6e89c",
+      "location": [
+        3227,
+        3
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "third_party/just_audio/lib/just_audio.dart",
+      "code": "use_super_parameters",
+      "message_sha256": "e6cd553746a36ff05043f3e1577904792c12b2e138b49c2b1c73763c91c8342d",
+      "location": [
+        2854,
+        3
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "third_party/just_audio/lib/just_audio.dart",
+      "code": "use_super_parameters",
+      "message_sha256": "e6cd553746a36ff05043f3e1577904792c12b2e138b49c2b1c73763c91c8342d",
+      "location": [
+        2881,
+        3
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "third_party/just_audio_media_kit/lib/just_audio_media_kit.dart",
+      "code": "unnecessary_library_name",
+      "message_sha256": "b4dcb272e4d79ab4849ca1080631712f3aa17264685cd481a4b4e3db72cffcc2",
+      "location": [
+        2,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "third_party/just_audio_media_kit/lib/mediakit_player.dart",
+      "code": "unnecessary_library_name",
+      "message_sha256": "b4dcb272e4d79ab4849ca1080631712f3aa17264685cd481a4b4e3db72cffcc2",
+      "location": [
+        1,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "third_party/just_audio_media_kit/lib/src/set_property_io.dart",
+      "code": "unnecessary_library_name",
+      "message_sha256": "b4dcb272e4d79ab4849ca1080631712f3aa17264685cd481a4b4e3db72cffcc2",
+      "location": [
+        1,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "third_party/just_audio_media_kit/lib/src/set_property_noop.dart",
+      "code": "unnecessary_library_name",
+      "message_sha256": "b4dcb272e4d79ab4849ca1080631712f3aa17264685cd481a4b4e3db72cffcc2",
+      "location": [
+        1,
+        9
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "tool/cover_scan_test.dart",
+      "code": "avoid_print",
+      "message_sha256": "240979df75813ea7efb27b7a5be610af9d901671d71d36085082fe496f690f02",
+      "location": [
+        7,
+        5
+      ]
+    },
+    {
+      "severity": "info",
+      "file": "tool/cover_scan_test.dart",
+      "code": "avoid_print",
+      "message_sha256": "240979df75813ea7efb27b7a5be610af9d901671d71d36085082fe496f690f02",
+      "location": [
+        8,
+        5
+      ]
+    }
+  ]
+}

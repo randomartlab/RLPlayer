@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../../services/privacy_mode.dart';
 import 'package:provider/provider.dart';
 
 import '../../providers/audio_provider.dart';
@@ -44,11 +45,12 @@ class _PlaylistSheet extends StatelessWidget {
               Icon(Icons.queue_music, color: scheme.primary),
               const SizedBox(width: UiSpacing.small),
               Expanded(
-                child: Text('播放队列（${queue.length}）',
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w500)),
+                child: Text(
+                  '播放队列（${queue.length}）',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
               ),
             ],
           ),
@@ -76,41 +78,62 @@ class _PlaylistSheet extends StatelessWidget {
                     color: scheme.errorContainer,
                     alignment: Alignment.centerRight,
                     padding: const EdgeInsets.only(right: UiSpacing.large),
-                    child: Icon(Icons.delete_outline,
-                        color: scheme.onErrorContainer),
+                    child: Icon(
+                      Icons.delete_outline,
+                      color: scheme.onErrorContainer,
+                    ),
                   ),
                   onDismissed: (_) => audio.removeFromQueue(index),
                   child: ListTile(
                     dense: true,
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: UiSpacing.medium),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: UiSpacing.medium,
+                    ),
                     leading: isCurrent
                         ? Icon(Icons.music_note, color: scheme.primary)
-                        : Text('$index',
+                        : Text(
+                            '$index',
                             style: TextStyle(
-                                color: scheme.onSurfaceVariant,
-                                fontSize: 13)),
+                              color: scheme.onSurfaceVariant,
+                              fontSize: 13,
+                            ),
+                          ),
                     title: Text(
-                      track.title,
+                      context
+                              .watch<PrivacyModeStore>()
+                              .current
+                              .titleOverride() ??
+                          track.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 15,
                         color: isCurrent ? scheme.primary : null,
-                        fontWeight:
-                            isCurrent ? FontWeight.w600 : FontWeight.w400,
+                        fontWeight: isCurrent
+                            ? FontWeight.w600
+                            : FontWeight.w400,
                       ),
                     ),
-                    subtitle: track.artist != null
-                        ? Text(track.artist!,
+                    subtitle:
+                        track.artist != null &&
+                            !context
+                                .watch<PrivacyModeStore>()
+                                .current
+                                .hidesArtist
+                        ? Text(
+                            track.artist!,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 12))
+                            style: const TextStyle(fontSize: 12),
+                          )
                         : null,
                     trailing: ReorderableDragStartListener(
                       index: index,
-                      child: Icon(Icons.drag_handle,
-                          size: 20, color: scheme.onSurfaceVariant),
+                      child: Icon(
+                        Icons.drag_handle,
+                        size: 20,
+                        color: scheme.onSurfaceVariant,
+                      ),
                     ),
                     onTap: isCurrent ? null : () => audio.jumpTo(index),
                   ),
@@ -154,16 +177,21 @@ class _SpeedSheetState extends State<_SpeedSheet> {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.fromLTRB(
-          UiSpacing.xLarge, 0, UiSpacing.xLarge, UiSpacing.xLarge),
+        UiSpacing.xLarge,
+        0,
+        UiSpacing.xLarge,
+        UiSpacing.xLarge,
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('播放速度',
-              style: Theme.of(context)
-                  .textTheme
-                  .titleMedium
-                  ?.copyWith(fontWeight: FontWeight.w500)),
+          Text(
+            '播放速度',
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w500),
+          ),
           const SizedBox(height: UiSpacing.small),
           Row(
             children: [
@@ -230,16 +258,21 @@ class _SleepTimerSheet extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(
-          UiSpacing.xLarge, 0, UiSpacing.xLarge, UiSpacing.xLarge),
+        UiSpacing.xLarge,
+        0,
+        UiSpacing.xLarge,
+        UiSpacing.xLarge,
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('睡眠定时',
-              style: Theme.of(context)
-                  .textTheme
-                  .titleMedium
-                  ?.copyWith(fontWeight: FontWeight.w500)),
+          Text(
+            '睡眠定时',
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w500),
+          ),
           if (audio.sleepAfterCurrentTrack)
             _SleepActiveBanner(
               icon: Icons.playlist_play,
@@ -253,10 +286,12 @@ class _SleepTimerSheet extends StatelessWidget {
               icon: Icons.bedtime,
               children: [
                 Flexible(
-                  child: Text('已设置 ${_hhmm(sleepAt)} 停止播放',
-                      style: const TextStyle(fontSize: 13),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis),
+                  child: Text(
+                    '已设置 ${_hhmm(sleepAt)} 停止播放',
+                    style: const TextStyle(fontSize: 13),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
                 const Text(' · ', style: TextStyle(fontSize: 13)),
                 _SleepCountdown(audio: audio),
@@ -279,7 +314,10 @@ class _SleepTimerSheet extends StatelessWidget {
               ],
             ),
           const SizedBox(height: UiSpacing.medium),
-          Text('按时长', style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
+          Text(
+            '按时长',
+            style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+          ),
           const SizedBox(height: UiSpacing.xSmall),
           Wrap(
             spacing: UiSpacing.small,
@@ -306,7 +344,10 @@ class _SleepTimerSheet extends StatelessWidget {
             ],
           ),
           const SizedBox(height: UiSpacing.medium),
-          Text('指定时刻', style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
+          Text(
+            '指定时刻',
+            style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+          ),
           const SizedBox(height: UiSpacing.xSmall),
           OutlinedButton.icon(
             icon: const Icon(Icons.schedule),
@@ -343,14 +384,16 @@ String _remainingLabel(Duration left) {
   return '$hours 时 ${left.inMinutes % 60} 分';
 }
 
-void _extend(
-    BuildContext context, AudioPlayerProvider audio, int minutes) {
+void _extend(BuildContext context, AudioPlayerProvider audio, int minutes) {
   if (!audio.extendSleepTimer(minutes)) return;
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(
+    ..showSnackBar(
+      SnackBar(
         content: Text('定时已延长 $minutes 分钟'),
-        duration: const Duration(seconds: 2)));
+        duration: const Duration(seconds: 2),
+      ),
+    );
 }
 
 /// 定时生效中的横幅（图标 + 文案 + 可选按钮组）。
@@ -374,7 +417,9 @@ class _SleepActiveBanner extends StatelessWidget {
       padding: const EdgeInsets.only(top: UiSpacing.small),
       child: Container(
         padding: const EdgeInsets.symmetric(
-            horizontal: UiSpacing.medium, vertical: UiSpacing.small),
+          horizontal: UiSpacing.medium,
+          vertical: UiSpacing.small,
+        ),
         decoration: BoxDecoration(
           color: scheme.primaryContainer,
           borderRadius: BorderRadius.circular(UiRadii.control),
@@ -397,10 +442,7 @@ class _SleepActiveBanner extends StatelessWidget {
               ],
             ),
             if (actions.isNotEmpty)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: actions,
-              ),
+              Row(mainAxisAlignment: MainAxisAlignment.end, children: actions),
           ],
         ),
       ),
@@ -439,9 +481,11 @@ class _SleepCountdownState extends State<_SleepCountdown> {
   Widget build(BuildContext context) {
     final left = widget.audio.sleepRemaining;
     if (left == null) return const SizedBox.shrink();
-    return Text('剩 ${_remainingLabel(left)}',
-        style: const TextStyle(fontSize: 13),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis);
+    return Text(
+      '剩 ${_remainingLabel(left)}',
+      style: const TextStyle(fontSize: 13),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
   }
 }

@@ -23,8 +23,9 @@ void main() {
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('rl_sublib_idx');
-    SharedPreferences.setMockInitialValues(
-        {subtitleLibraryRootOverrideKey: root.path});
+    SharedPreferences.setMockInitialValues({
+      subtitleLibraryRootOverrideKey: root.path,
+    });
     raw = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
     await LocalLibraryDatabase.runMigrations(raw, from: 12, to: 13);
     db = LocalLibraryDatabase.fromDatabase(raw);
@@ -64,14 +65,15 @@ void main() {
       await seedInLibrary('a.lrc', 'x');
       await db.replaceSubtitleEntries([
         SubtitleEntry(
-            path: '/stale/x.lrc',
-            name: 'x.lrc',
-            directory: '',
-            sizeBytes: 1,
-            modifiedAt: DateTime(2026),
-            source: SubtitleSource.library,
-            workKey: null,
-            matchKey: 'x'),
+          path: '/stale/x.lrc',
+          name: 'x.lrc',
+          directory: '',
+          sizeBytes: 1,
+          modifiedAt: DateTime(2026),
+          source: SubtitleSource.library,
+          workKey: null,
+          matchKey: 'x',
+        ),
       ]);
       final entries = await listLibraryEntries();
       expect(entries.length, 1);
@@ -135,8 +137,9 @@ void main() {
       await seedOutside('RJ1000013/AudioWorks/a.lrc', 'a');
       await seedOutside('RJ1000013/AudioWorks/deep/b.srt', 'b');
       final result = await importFolder(
-          p.join(root.path, '_inbox', 'RJ1000013'),
-          db: db);
+        p.join(root.path, '_inbox', 'RJ1000013'),
+        db: db,
+      );
       expect(result.count, 2);
       final rows = await db.querySubtitleEntries();
       expect(rows.map((e) => e.relativePath).toSet(), {
@@ -144,13 +147,19 @@ void main() {
         'RJ1000013/AudioWorks/deep/b.srt',
       });
       // folder 精确一层：深目录那条不该出现在当前层。
-      final topLevel = await libraryEntriesFromIndex(db, folder: 'RJ1000013/AudioWorks');
+      final topLevel = await libraryEntriesFromIndex(
+        db,
+        folder: 'RJ1000013/AudioWorks',
+      );
       expect(topLevel.map((e) => e.name), ['a.lrc']);
     });
 
     test('importText 落库并行进表', () async {
-      final result =
-          await importText(content: '[00:00.00]手工', name: 'RJ1000014 手打', db: db);
+      final result = await importText(
+        content: '[00:00.00]手工',
+        name: 'RJ1000014 手打',
+        db: db,
+      );
       expect(result.count, 1);
       final rows = await db.querySubtitleEntries();
       expect(rows.single.name, 'RJ1000014 手打.lrc');
@@ -170,7 +179,10 @@ void main() {
       final b = await seedOutside('RJ1000017/other.srt', 'b');
       await importFiles([a.path, b.path], db: db);
       expect((await libraryEntriesFromIndex(db, keyword: 'track01')).length, 1);
-      expect((await libraryEntriesFromIndex(db, keyword: 'RJ1000017')).length, 1);
+      expect(
+        (await libraryEntriesFromIndex(db, keyword: 'RJ1000017')).length,
+        1,
+      );
     });
   });
 
@@ -221,8 +233,7 @@ void main() {
       File(entry.path).deleteSync(); // 手工删掉文件，行还留着
       final removed = await deleteEntry(entry, db: db);
       expect(removed, isFalse, reason: '文件本来就不在，没有"删成功"这回事');
-      expect(await db.querySubtitleEntries(), isEmpty,
-          reason: '但残行必须清掉');
+      expect(await db.querySubtitleEntries(), isEmpty, reason: '但残行必须清掉');
     });
 
     test('批量删除逐条同步，不整表重扫', () async {
@@ -230,7 +241,10 @@ void main() {
       final b = await seedOutside('RJ1000025/b.lrc', 'b');
       final c = await seedOutside('RJ1000025/c.lrc', 'c');
       final result = await importFiles([a.path, b.path, c.path], db: db);
-      final removed = await deleteEntries(result.imported.take(2).toList(), db: db);
+      final removed = await deleteEntries(
+        result.imported.take(2).toList(),
+        db: db,
+      );
       expect(removed.length, 2);
       expect((await db.querySubtitleEntries()).map((e) => e.name), ['c.lrc']);
     });
@@ -239,14 +253,15 @@ void main() {
       final music = await seedInLibrary('music/a.lrc', 'a');
       final side = sidecarEntries([
         FileNode(
-            id: 1,
-            workId: 1,
-            isDirectory: false,
-            name: 'a.mp3',
-            relativePath: 'a.mp3',
-            parentPath: '',
-            filePath: p.join(root.path, 'music', 'a.mp3'),
-            lyricPath: music.path),
+          id: 1,
+          workId: 1,
+          isDirectory: false,
+          name: 'a.mp3',
+          relativePath: 'a.mp3',
+          parentPath: '',
+          filePath: p.join(root.path, 'music', 'a.mp3'),
+          lyricPath: music.path,
+        ),
       ]);
       expect(side.length, 1);
       // 走一遍删除入口：sidecar 不该动表，也不该动用户音频目录里的文件。
@@ -269,8 +284,10 @@ void main() {
       final a = await seedOutside('RJ1000032/别的.srt', 'a');
       await adoptIntoLibrary(a.path, db: db);
       expect(await db.querySubtitleEntriesByMatchKey('不存在'), isEmpty);
-      expect(matchLibraryEntryFor('不存在.mp3',
-          await db.querySubtitleEntries()), isNull);
+      expect(
+        matchLibraryEntryFor('不存在.mp3', await db.querySubtitleEntries()),
+        isNull,
+      );
     });
   });
 }

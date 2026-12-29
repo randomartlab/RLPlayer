@@ -48,3 +48,19 @@ String playlistDisplayName(Object? raw, {String fallback = '未命名'}) {
   }
   return name;
 }
+
+String? playlistId(Map<String, dynamic> pl) =>
+    (pl['id'] ?? pl['playlist_id'] ?? pl['playlistId'])?.toString();
+int playlistCount(Map<String, dynamic> pl) =>
+    int.tryParse(
+      '${pl['works_count'] ?? pl['work_count'] ?? pl['workCount'] ?? pl['count']}',
+    ) ??
+    0;
+bool playlistCanEdit(Map<String, dynamic> pl, String? userName) {
+  if (pl['is_owner'] == false ||
+      pl['isOwner'] == false ||
+      pl['can_edit'] == false)
+    return false;
+  final owner = pl['user_name'] ?? pl['userName'];
+  return owner == null || owner == userName;
+}

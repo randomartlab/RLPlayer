@@ -5,11 +5,14 @@ import 'package:kiko_local/src/services/lyric_translation.dart';
 /// 整篇字幕翻译（T-B02）：待译行收集、进度回报、双语导出、行映射回落。
 void main() {
   Lyrics lyrics(List<(int, String)> rows) => Lyrics(
-        lines: [
-          for (final (ms, text) in rows)
-            LyricLine(timestamp: Duration(milliseconds: ms), text: text),
-        ],
-      );
+    lines: [
+      for (final (ms, text) in rows)
+        LyricLine(
+          timestamp: Duration(milliseconds: ms),
+          text: text,
+        ),
+    ],
+  );
 
   /// 假 batch：记录收到的文本，返回"原文→『译』+原文"。
   Future<Map<String, String>> fakeBatch(
@@ -120,14 +123,16 @@ void main() {
 
     test('无译文的行不重复输出原文（否则看到两行一样的字）', () {
       final l = lyrics([(0, 'unknown')]);
-      expect(l.toBilingualLrc({'别的': 'x'}).trim().split('\n'),
-          ['[00:00.00]unknown']);
+      expect(l.toBilingualLrc({'别的': 'x'}).trim().split('\n'), [
+        '[00:00.00]unknown',
+      ]);
     });
 
     test('译文与原文相同时也不重复输出', () {
       final l = lyrics([(0, 'la')]);
-      expect(l.toBilingualLrc({'la': 'la'}).trim().split('\n'),
-          ['[00:00.00]la']);
+      expect(l.toBilingualLrc({'la': 'la'}).trim().split('\n'), [
+        '[00:00.00]la',
+      ]);
     });
 
     test('空字幕返回空串，不产出只有头的文件', () {

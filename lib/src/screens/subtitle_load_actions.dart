@@ -19,15 +19,18 @@ Future<bool> confirmDestructive(
   final ok = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
+      scrollable: true,
       title: Text(title),
       content: Text(body),
       actions: [
         TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消')),
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('取消'),
+        ),
         FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(confirmLabel)),
+          onPressed: () => Navigator.of(context).pop(true),
+          child: Text(confirmLabel),
+        ),
       ],
     ),
   );
@@ -57,16 +60,17 @@ Future<void> loadSubtitleFromFile(
     final replace = await confirmDestructive(
       context,
       title: '替换当前字幕？',
-      body: '这条音轨已经有关联字幕（${_basename(existing)}）。\n'
-          '换成「$displayName」只影响本次播放会话，'
-          '不会改动库里的关联。',
+      body:
+          '这条音轨已经有关联字幕（${_basename(existing)}）。\n'
+          '换成「$displayName」会记住为这条音轨的手动关联，'
+          '不改动扫描得到的同目录字幕。',
       confirmLabel: '替换',
     );
     if (!replace) return;
   }
   audio.setManualSubtitle(track.id, path);
   if (!context.mounted) return;
-  _toast(context, '已用「$displayName」，换曲后自动恢复');
+  _toast(context, '已用「$displayName」，并记住为这条音轨的字幕');
 }
 
 String _basename(String path) {
@@ -78,17 +82,24 @@ void _toast(BuildContext context, String text) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(
-        SnackBar(content: Text(text), duration: const Duration(seconds: 2)));
+      SnackBar(content: Text(text), duration: const Duration(seconds: 2)),
+    );
 }
 
 /// 「加载为字幕」这个菜单项本身（三处入口共用同一段文案）。
-Widget loadSubtitleTile(BuildContext context,
-    {required String path, required String displayName}) {
+Widget loadSubtitleTile(
+  BuildContext context, {
+  required String path,
+  required String displayName,
+}) {
   return ListTile(
     leading: const Icon(Icons.play_circle_outline),
     title: const Text('加载为字幕'),
-    subtitle: Text('给当前播放的音轨用 $displayName',
-        maxLines: 1, overflow: TextOverflow.ellipsis),
+    subtitle: Text(
+      '给当前播放的音轨用 $displayName',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    ),
     onTap: () {
       Navigator.of(context).pop();
       loadSubtitleFromFile(context, path: path, displayName: displayName);

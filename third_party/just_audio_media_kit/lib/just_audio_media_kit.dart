@@ -19,6 +19,9 @@ class JustAudioMediaKit extends JustAudioPlatform {
   /// Sets the demuxer's cache size (in bytes)
   static int bufferSize = 32 * 1024 * 1024;
 
+  /// macOS HTTP(S) system proxy, resolved by the host app at startup.
+  static String? httpProxy;
+
   /// Sets the name of the underlying window & process for native backend. This is visible inside the Windows' volume mixer.
   static String title = 'JustAudioMediaKit';
 

@@ -24,18 +24,20 @@ import 'app_log.dart';
 class TranslationService {
   TranslationService._();
 
-  static final Dio _dio = Dio(BaseOptions(
-    connectTimeout: const Duration(seconds: 6),
-    // 单 host 上限 6s：三个端点最坏情况（断网时全走连接超时）控制在
-    // ~20s 内出 error，不会把「点了没反应」换成「转半天才报错」。
-    sendTimeout: const Duration(seconds: 6),
-    receiveTimeout: const Duration(seconds: 6),
-    // 保留浏览器 UA：gtx 端点无 UA 也通，但网页类端点会因缺 UA 直接拒。
-    headers: {
-      'User-Agent':
-          'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36',
-    },
-  ));
+  static final Dio _dio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 6),
+      // 单 host 上限 6s：三个端点最坏情况（断网时全走连接超时）控制在
+      // ~20s 内出 error，不会把「点了没反应」换成「转半天才报错」。
+      sendTimeout: const Duration(seconds: 6),
+      receiveTimeout: const Duration(seconds: 6),
+      // 保留浏览器 UA：gtx 端点无 UA 也通，但网页类端点会因缺 UA 直接拒。
+      headers: {
+        'User-Agent':
+            'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36',
+      },
+    ),
+  );
 
   /// 翻译缓存（进程内存级；同名文件树反复进出不再请求）。
   static final Map<String, String> _cache = <String, String>{};
@@ -90,7 +92,9 @@ class TranslationService {
 
   /// 单条尝试并带结果标记：`(ok, 译文)` / `(skip, 原文)` / `(error, 原因)`。
   static Future<(String tag, String payload)> attemptOne(
-      String text, {String to = 'zh-CN'}) async {
+    String text, {
+    String to = 'zh-CN',
+  }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty || isMostlyChinese(trimmed)) {
       return (skipTag, trimmed);
@@ -132,8 +136,10 @@ class TranslationService {
   static void _openBreaker(String reason, {required bool immediate}) {
     _breakerUntil = DateTime.now().add(_failureCooldown);
     _breakerReason = reason;
-    AppLog.instance.warn('翻译',
-        '熔断${immediate ? '（IP 级拦截，立即）' : '（$_consecutiveFailures 连失）'}：$reason（暂停 ${_failureCooldown.inSeconds}s）');
+    AppLog.instance.warn(
+      '翻译',
+      '熔断${immediate ? '（IP 级拦截，立即）' : '（$_consecutiveFailures 连失）'}：$reason（暂停 ${_failureCooldown.inSeconds}s）',
+    );
   }
 
   static bool _breakerOpen() {
@@ -161,7 +167,9 @@ class TranslationService {
 
   /// 一次批量尝试的结果：`(标记, 内容, 是否 IP 级拦截)`。
   static Future<(String tag, String payload, bool systemic)> _attempt(
-      String text, String to) async {
+    String text,
+    String to,
+  ) async {
     String? lastError;
     var blocked = 0;
     final budget = Stopwatch()..start();
@@ -172,9 +180,11 @@ class TranslationService {
       final host = Uri.parse(endpoint).host;
       for (var attempt = 0; attempt < rounds; attempt++) {
         if (budget.elapsed > _attemptBudget) {
-          return (errorTag,
-              '${lastError ?? '翻译端点均不可用'}（已超时，换网络后重试）',
-              blocked > 0);
+          return (
+            errorTag,
+            '${lastError ?? '翻译端点均不可用'}（已超时，换网络后重试）',
+            blocked > 0,
+          );
         }
         final r = await _fetchRaw(endpoint, text, to, preferPost: attempt == 0);
         if (r.$1 == _FetchTag.ok) return (okTag, r.$2, false);
@@ -217,11 +227,7 @@ class TranslationService {
     String to = 'zh-CN',
     void Function(int done, int total)? onProgress,
   }) async =>
-      (await translateBatchDetailed(
-        texts,
-        to: to,
-        onProgress: onProgress,
-      )).map;
+      (await translateBatchDetailed(texts, to: to, onProgress: onProgress)).map;
 
   /// [translateBatch] 的详细版：额外给出 attempted / 失败数 / 首个失败原因，
   /// 调用方据此在「一条都没成」时明确告诉用户是端点不可用，
@@ -277,8 +283,7 @@ class TranslationService {
           final done = handled + 1;
           if (done >= 3 && errors >= 3 && errors * 3 > done) {
             aborted = true;
-            AppLog.instance
-                .warn('翻译', '批量中断：$errors/$done 条失败（$firstError）');
+            AppLog.instance.warn('翻译', '批量中断：$errors/$done 条失败（$firstError）');
             return;
           }
         }
@@ -288,7 +293,8 @@ class TranslationService {
     }
 
     await Future.wait(
-        List.generate(concurrency.clamp(1, total), (_) => worker()));
+      List.generate(concurrency.clamp(1, total), (_) => worker()),
+    );
     return BatchTranslation(
       map: map,
       attempted: total,
@@ -330,8 +336,11 @@ class TranslationService {
 
   /// 单个 host 的一次请求结果：第三项 `blocked` 代403/429/302 这类「别重试、直接换 host」。
   static Future<(_FetchTag, String, bool)> _fetchRaw(
-      String endpoint, String text, String to,
-      {required bool preferPost}) async {
+    String endpoint,
+    String text,
+    String to, {
+    required bool preferPost,
+  }) async {
     final bool isAlt = endpoint.contains('clients5');
     final bool usePost = preferPost && !isAlt;
     final params = <String, String>{
@@ -350,8 +359,7 @@ class TranslationService {
         data: usePost ? params : null,
         options: Options(
           method: usePost ? 'POST' : 'GET',
-          contentType:
-              usePost ? Headers.formUrlEncodedContentType : null,
+          contentType: usePost ? Headers.formUrlEncodedContentType : null,
           responseType: ResponseType.plain,
           // 302 到 /sorry/ 不能算成功：按错误处理，好让上层换 host。
           followRedirects: false,
@@ -451,9 +459,8 @@ class TranslationService {
     }
   }
 
-  static String _ellipsis(String text) => text.length <= 40
-      ? text
-      : '${text.substring(0, 40)}…';
+  static String _ellipsis(String text) =>
+      text.length <= 40 ? text : '${text.substring(0, 40)}…';
 
   /// 仅供测试清缓存。
   static void clearCache() {
@@ -501,9 +508,8 @@ class BatchTranslation {
   bool get unavailable => attempted > 0 && map.isEmpty && errors > 0;
 
   /// 给用户的失败说明（[unavailable] 为 true 时非空）。
-  String get userMessage => unavailable
-      ? '翻译服务暂时不可用（$firstError），已尝试多个端点；稍后重试或检查网络'
-      : '';
+  String get userMessage =>
+      unavailable ? '翻译服务暂时不可用（$firstError），已尝试多个端点；稍后重试或检查网络' : '';
 }
 
 /// 端点整体不可用时抛出，让上层（整篇字幕）把它显示为失败原因，

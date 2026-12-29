@@ -9,7 +9,10 @@ void main() {
       final lyrics = Lyrics.parse('[00:12.50]第一句\n[01:02.00]第二句\n');
       expect(lyrics, isNotNull);
       expect(lyrics!.lines.length, 2);
-      expect(lyrics.lines[0].timestamp, const Duration(seconds: 12, milliseconds: 500));
+      expect(
+        lyrics.lines[0].timestamp,
+        const Duration(seconds: 12, milliseconds: 500),
+      );
       expect(lyrics.lines[0].text, '第一句');
     });
 
@@ -30,8 +33,10 @@ void main() {
 
     test('分数位按位数归一化（.5 = 500ms）', () {
       final lyrics = Lyrics.parse('[00:01.5]a\n');
-      expect(lyrics!.lines.single.timestamp,
-          const Duration(seconds: 1, milliseconds: 500));
+      expect(
+        lyrics!.lines.single.timestamp,
+        const Duration(seconds: 1, milliseconds: 500),
+      );
     });
 
     test('无时间戳内容返回 null', () {
@@ -41,7 +46,8 @@ void main() {
 
   group('Lyrics.lineIndexAt（seek 联动二分定位）', () {
     final lyrics = Lyrics.parse(
-        '[00:10.00]A\n[00:20.00]B\n[00:30.00]C\n[00:40.00]D\n')!;
+      '[00:10.00]A\n[00:20.00]B\n[00:30.00]C\n[00:40.00]D\n',
+    )!;
 
     test('命中区间内：t 命中 B', () {
       expect(lyrics.lineIndexAt(const Duration(seconds: 25)), 1);

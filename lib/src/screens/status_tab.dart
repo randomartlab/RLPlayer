@@ -4,11 +4,13 @@ library;
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import '../widgets/privacy_cover_blur.dart';
 import 'package:provider/provider.dart';
 
 import '../models/work.dart';
 import '../providers/library_provider.dart';
 import '../utils/ui_tokens.dart';
+import '../widgets/library_visuals.dart';
 import 'work_detail_screen.dart';
 
 class StatusTab extends StatefulWidget {
@@ -21,11 +23,30 @@ class StatusTab extends StatefulWidget {
 class _StatusTabState extends State<StatusTab> {
   List<Map<String, dynamic>>? _rows;
   bool _loading = true;
+  Object? _lastDatabase;
+  int _lastCount = -1;
+  int _lastStatusRevision = -1;
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final library = context.watch<LibraryProvider>();
+    if (_lastDatabase == library.database &&
+        _lastCount == library.works.length &&
+        _lastStatusRevision == library.statusRevision)
+      return;
+    _lastStatusRevision = library.statusRevision;
+    _lastDatabase = library.database;
+    _lastCount = library.works.length;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _load();
+    });
   }
 
   Future<void> _load() async {
@@ -63,25 +84,10 @@ class _StatusTabState extends State<StatusTab> {
       return const Center(child: CircularProgressIndicator());
     }
     if (rows.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(UiSpacing.xLarge),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.bookmark_border,
-                  size: 56, color: scheme.onSurfaceVariant),
-              const SizedBox(height: UiSpacing.medium),
-              Text('暂无本机状态标记',
-                  style: TextStyle(color: scheme.onSurfaceVariant)),
-              const SizedBox(height: UiSpacing.xSmall),
-              Text('账号侧同款瀑布请到「收藏」查看；本机在作品页点想听/评分后汇总',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                      fontSize: 12, color: scheme.onSurfaceVariant)),
-            ],
-          ),
-        ),
+      return const LibraryEmptyState(
+        icon: Icons.bookmark_border_rounded,
+        title: '收藏每一次心动',
+        message: '在作品页标记想听、在听或听过，\n你的聆听足迹会收录在这里。',
       );
     }
 
@@ -92,40 +98,52 @@ class _StatusTabState extends State<StatusTab> {
       return null;
     }
 
-    List<Map<String, dynamic>> group(String status) => rows
-        .where((r) => r['status'] == status)
-        .toList()
-      ..sort((a, b) =>
-          ((b['updated_at'] as num?) ?? 0)
-              .compareTo((a['updated_at'] as num?) ?? 0));
+    List<Map<String, dynamic>> group(String status) =>
+        rows.where((r) => r['status'] == status).toList()..sort(
+          (a, b) => ((b['updated_at'] as num?) ?? 0).compareTo(
+            (a['updated_at'] as num?) ?? 0,
+          ),
+        );
     final want = group('marked');
     final listening = group('listening');
     final listened = group('listened');
     final replay = group('replay');
     final postponed = group('postponed');
     final rated = rows.where((r) => r['rating'] != null).toList()
-      ..sort((a, b) =>
-          ((b['updated_at'] as num?) ?? 0)
-              .compareTo((a['updated_at'] as num?) ?? 0));
+      ..sort(
+        (a, b) => ((b['updated_at'] as num?) ?? 0).compareTo(
+          (a['updated_at'] as num?) ?? 0,
+        ),
+      );
 
-    Widget section(String title, IconData icon,
-        List<Map<String, dynamic>> items) {
+    Widget section(
+      String title,
+      IconData icon,
+      List<Map<String, dynamic>> items,
+    ) {
       if (items.isEmpty) return const SizedBox.shrink();
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(UiSpacing.medium,
-                UiSpacing.small, UiSpacing.medium, 0),
+            padding: const EdgeInsets.fromLTRB(
+              UiSpacing.medium,
+              UiSpacing.small,
+              UiSpacing.medium,
+              0,
+            ),
             child: Row(
               children: [
                 Icon(icon, size: 16, color: scheme.primary),
                 const SizedBox(width: 6),
-                Text('$title（${items.length}）',
-                    style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: scheme.primary)),
+                Text(
+                  '$title（${items.length}）',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: scheme.primary,
+                  ),
+                ),
               ],
             ),
           ),
@@ -136,9 +154,13 @@ class _StatusTabState extends State<StatusTab> {
               work: workByRj(r['rj_code'] as String),
               onOpen: workByRj(r['rj_code'] as String) == null
                   ? null
-                  : () => Navigator.of(context).push(MaterialPageRoute<void>(
-                      builder: (_) => WorkDetailScreen(
-                          work: workByRj(r['rj_code'] as String)!))),
+                  : () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => WorkDetailScreen(
+                          work: workByRj(r['rj_code'] as String)!,
+                        ),
+                      ),
+                    ),
               onClear: () => _clear(r['rj_code'] as String),
             ),
           const SizedBox(height: UiSpacing.small),
@@ -193,22 +215,26 @@ class _StatusRow extends StatelessWidget {
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(6),
                 child: work!.coverPath != null
-                    ? Image.file(
-                        File(work!.coverPath!),
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => Icon(Icons.album,
-                            color: scheme.onSurfaceVariant),
+                    ? PrivacyCoverBlur(
+                        child: Image.file(
+                          File(work!.coverPath!),
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) =>
+                              Icon(Icons.album, color: scheme.onSurfaceVariant),
+                        ),
                       )
-                    : Icon(Icons.album,
-                        color: scheme.onSurfaceVariant),
+                    : Icon(Icons.album, color: scheme.onSurfaceVariant),
               ),
             ),
-      title: Text(work?.title ?? rj,
-          maxLines: 1, overflow: TextOverflow.ellipsis),
+      title: Text(
+        work?.title ?? rj,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
       subtitle: Text(
-          [work?.rjCode ?? rj, if (rating != null) '评分 ★$rating']
-              .join(' · '),
-          style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+        [work?.rjCode ?? rj, if (rating != null) '评分 ★$rating'].join(' · '),
+        style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+      ),
       trailing: IconButton(
         onPressed: onClear,
         icon: const Icon(Icons.clear, size: 18),

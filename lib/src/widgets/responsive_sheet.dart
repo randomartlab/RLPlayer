@@ -33,8 +33,10 @@ Future<T?> showResponsiveSheet<T>(
   double maxDialogWidth = 420,
   double maxSheetHeightRatio = 0.8,
 }) {
-  final placement =
-      placementFor(MediaQuery.sizeOf(context), threshold: _breakRatio);
+  final placement = placementFor(
+    MediaQuery.sizeOf(context),
+    threshold: _breakRatio,
+  );
   if (placement == SheetPlacement.dialog) {
     return showDialog<T>(
       context: context,
@@ -47,6 +49,7 @@ Future<T?> showResponsiveSheet<T>(
           ),
           child: SingleChildScrollView(
             child: AlertDialog(
+              scrollable: true,
               title: dialogTitle == null ? null : Text(dialogTitle),
               content: builder(dialogContext),
             ),
@@ -62,11 +65,15 @@ Future<T?> showResponsiveSheet<T>(
     builder: (sheetContext) => SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(sheetContext).height * maxSheetHeightRatio,
+          maxHeight:
+              MediaQuery.sizeOf(sheetContext).height * maxSheetHeightRatio,
         ),
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(
-              UiSpacing.large, 0, UiSpacing.large, UiSpacing.large),
+          padding: const EdgeInsets.only(
+            left: UiSpacing.large,
+            right: UiSpacing.large,
+            bottom: UiSpacing.large,
+          ),
           child: (sheetBuilder ?? builder)(sheetContext),
         ),
       ),
@@ -106,7 +113,11 @@ class OfflineBanner extends StatelessWidget {
       color: scheme.tertiaryContainer,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(
-            UiSpacing.large, UiSpacing.small, UiSpacing.medium, UiSpacing.small),
+          UiSpacing.large,
+          UiSpacing.small,
+          UiSpacing.medium,
+          UiSpacing.small,
+        ),
         child: Row(
           children: [
             Icon(Icons.wifi_off, size: 18, color: scheme.onTertiaryContainer),
@@ -114,17 +125,15 @@ class OfflineBanner extends StatelessWidget {
             Expanded(
               child: Text(
                 message,
-                style: UiTextStyles.supporting
-                    .copyWith(color: scheme.onTertiaryContainer),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: scheme.onTertiaryContainer,
+                ),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
             ),
             if (onRetry != null)
-              TextButton(
-                onPressed: onRetry,
-                child: Text(retryLabel),
-              ),
+              TextButton(onPressed: onRetry, child: Text(retryLabel)),
           ],
         ),
       ),

@@ -14,7 +14,6 @@ library;
 
 import 'package:html/parser.dart' as htmlparser;
 
-
 class DlsiteReview {
   const DlsiteReview({
     required this.name,
@@ -37,48 +36,50 @@ List<DlsiteReview> parseDlsiteReviewsHtml(String html) {
   // review_inner 块切分（惰性：以块标记切分，块内正则取字段）。
   final parts = html.split('<div class="review_inner">');
   for (final part in parts.skip(1)) {
-    final ratingMatch =
-        RegExp(r'rate type_review rate(\d+)').firstMatch(part);
-    final titleMatch =
-        RegExp(r'reveiw_title_item[^>]*>([^<]*)<').firstMatch(part);
-    final dateMatch =
-        RegExp(r'reveiw_date_item[^>]*>([^<]*)<').firstMatch(part);
+    final ratingMatch = RegExp(r'rate type_review rate(\d+)').firstMatch(part);
+    final titleMatch = RegExp(
+      r'reveiw_title_item[^>]*>([^<]*)<',
+    ).firstMatch(part);
+    final dateMatch = RegExp(
+      r'reveiw_date_item[^>]*>([^<]*)<',
+    ).firstMatch(part);
     // 作者名：reviewer 链接优先（作者名在 <a>…</a>），否则 author_item 内
     // 文本去掉「用户」前缀。
     String? author;
     final linkMatch = RegExp(
-            r'/maniax/reviewlist/=/reviewer/REV\d+/[^>]*>([^<]+)</a>')
-        .firstMatch(part);
+      r'/maniax/reviewlist/=/reviewer/REV\d+/[^>]*>([^<]+)</a>',
+    ).firstMatch(part);
     if (linkMatch != null) {
       author = _clean(linkMatch.group(1)!);
     } else {
       final authorMatch = RegExp(
-              r'reveiw_author_item[^>]*>([\s\S]*?)</span>')
-          .firstMatch(part);
+        r'reveiw_author_item[^>]*>([\s\S]*?)</span>',
+      ).firstMatch(part);
       if (authorMatch != null) {
-        author = _clean(authorMatch.group(1)!)
-            .replaceFirst(RegExp(r'^用户'), '');
+        author = _clean(authorMatch.group(1)!).replaceFirst(RegExp(r'^用户'), '');
       }
     }
     // 正文：itemprop="reviewBody" 的 p。
     final bodyMatch = RegExp(
-            r'itemprop="reviewBody"[^>]*>([\s\S]*?)</p>')
-        .firstMatch(part);
+      r'itemprop="reviewBody"[^>]*>([\s\S]*?)</p>',
+    ).firstMatch(part);
     if (author == null && bodyMatch == null) continue;
-    final body = bodyMatch != null
-        ? _cleanWithBreaks(bodyMatch.group(1)!)
-        : '';
+    final body = bodyMatch != null ? _cleanWithBreaks(bodyMatch.group(1)!) : '';
     if (body.isEmpty && titleMatch == null) continue;
 
     final ratingRaw = ratingMatch?.group(1);
-    final rating = ratingRaw != null ? (int.tryParse(ratingRaw) ?? 0) ~/ 10 : null;
-    reviews.add(DlsiteReview(
-      name: author ?? '',
-      rating: (rating != null && rating >= 1 && rating <= 5) ? rating : null,
-      date: dateMatch != null ? _clean(dateMatch.group(1)!) : null,
-      comment: body,
-      title: titleMatch != null ? _clean(titleMatch.group(1)!) : null,
-    ));
+    final rating = ratingRaw != null
+        ? (int.tryParse(ratingRaw) ?? 0) ~/ 10
+        : null;
+    reviews.add(
+      DlsiteReview(
+        name: author ?? '',
+        rating: (rating != null && rating >= 1 && rating <= 5) ? rating : null,
+        date: dateMatch != null ? _clean(dateMatch.group(1)!) : null,
+        comment: body,
+        title: titleMatch != null ? _clean(titleMatch.group(1)!) : null,
+      ),
+    );
   }
   return reviews;
 }

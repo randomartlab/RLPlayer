@@ -39,8 +39,7 @@ void main() {
     test('跨页重复 id 只保留一次，且保持原有位置', () {
       final page1 = ['A', 'B', 'C'];
       final page2 = ['C', 'D', 'E']; // C 因服务端排序漂移交错重复
-      final merged =
-          mergePagedItems(page1, page2, idOf: (String item) => item);
+      final merged = mergePagedItems(page1, page2, idOf: (String item) => item);
       expect(merged, ['A', 'B', 'C', 'D', 'E']);
     });
 
@@ -54,8 +53,11 @@ void main() {
     });
 
     test('空 incoming 不改动原列表', () {
-      final merged = mergePagedItems(['A', 'B'], <String>[],
-          idOf: (String item) => item);
+      final merged = mergePagedItems(
+        ['A', 'B'],
+        <String>[],
+        idOf: (String item) => item,
+      );
       expect(merged, ['A', 'B']);
     });
   });

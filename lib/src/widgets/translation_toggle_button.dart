@@ -33,8 +33,7 @@ class TranslationToggleButton extends StatelessWidget {
         onTap: isLoading ? null : onPressed,
         borderRadius: BorderRadius.circular(UiRadii.control),
         child: Container(
-          padding:
-              const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(UiRadii.control),
             border: Border.all(color: borderColor, width: 1),
@@ -53,8 +52,10 @@ class TranslationToggleButton extends StatelessWidget {
                 ),
                 if (progress != null) ...[
                   const SizedBox(width: UiSpacing.xSmall),
-                  Text(progress!,
-                      style: TextStyle(fontSize: 12, color: foregroundColor)),
+                  Text(
+                    progress!,
+                    style: TextStyle(fontSize: 12, color: foregroundColor),
+                  ),
                 ],
               ] else ...[
                 Icon(Icons.g_translate, size: 16, color: foregroundColor),

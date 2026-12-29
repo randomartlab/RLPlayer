@@ -29,6 +29,9 @@ class SubtitleEntry {
     required this.workKey,
     required this.matchKey,
     this.relativePath = '',
+    this.originalName,
+    this.contentHash,
+    this.libraryRoot,
   });
 
   /// 绝对路径（读取与"加载为字幕"都用它；表主键）。
@@ -52,34 +55,50 @@ class SubtitleEntry {
 
   /// 匹配基础名（`subtitle_matcher.subtitleMatchKey` 规则，已归一）。
   final String matchKey;
+  final String? originalName;
+  final String? contentHash;
+  final String? libraryRoot;
+
+  String get matchingName => originalName ?? name;
 
   String get extension => p.extension(name).toLowerCase();
 
-  SubtitleEntry copyWith({String? path, String? name, String? directory, String? relativePath}) => SubtitleEntry(
-        path: path ?? this.path,
-        name: name ?? this.name,
-        directory: directory ?? this.directory,
-        relativePath: relativePath ?? this.relativePath,
-        sizeBytes: sizeBytes,
-        modifiedAt: modifiedAt,
-        source: source,
-        workKey: workKey,
-        matchKey: matchKey,
-      );
+  SubtitleEntry copyWith({
+    String? path,
+    String? name,
+    String? directory,
+    String? relativePath,
+    String? workKey,
+    String? contentHash,
+    String? libraryRoot,
+  }) => SubtitleEntry(
+    path: path ?? this.path,
+    name: name ?? this.name,
+    directory: directory ?? this.directory,
+    relativePath: relativePath ?? this.relativePath,
+    sizeBytes: sizeBytes,
+    modifiedAt: modifiedAt,
+    source: source,
+    workKey: workKey ?? this.workKey,
+    matchKey: matchKey,
+    originalName: originalName,
+    contentHash: contentHash ?? this.contentHash,
+    libraryRoot: libraryRoot ?? this.libraryRoot,
+  );
 
   /// 表行（列名对齐 `subtitle_entries`）。
   Map<String, Object?> toRow() => {
-        'path': path,
-        'name': name,
-        'directory': directory,
-        'relative_path': relativePath,
-        'size_bytes': sizeBytes,
-        'modified_at': modifiedAt.millisecondsSinceEpoch,
-        'source': source.name,
-        'extension': extension,
-        'work_key': workKey,
-        'match_key': matchKey,
-      };
+    'path': path,
+    'name': name,
+    'directory': directory,
+    'relative_path': relativePath,
+    'size_bytes': sizeBytes,
+    'modified_at': modifiedAt.millisecondsSinceEpoch,
+    'source': source.name,
+    'extension': extension,
+    'work_key': workKey,
+    'match_key': matchKey,
+  };
 
   static SubtitleEntry fromRow(Map<String, Object?> row) {
     final sourceName = row['source'] as String? ?? SubtitleSource.library.name;
@@ -90,13 +109,17 @@ class SubtitleEntry {
       relativePath: (row['relative_path'] as String?) ?? '',
       sizeBytes: (row['size_bytes'] as int?) ?? 0,
       modifiedAt: DateTime.fromMillisecondsSinceEpoch(
-          (row['modified_at'] as int?) ?? 0),
+        (row['modified_at'] as int?) ?? 0,
+      ),
       source: SubtitleSource.values.firstWhere(
         (e) => e.name == sourceName,
         orElse: () => SubtitleSource.library,
       ),
       workKey: row['work_key'] as String?,
       matchKey: (row['match_key'] as String?) ?? '',
+      originalName: row['original_name'] as String?,
+      contentHash: row['content_hash'] as String?,
+      libraryRoot: row['library_root'] as String?,
     );
   }
 }

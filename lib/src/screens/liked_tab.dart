@@ -5,6 +5,7 @@ library;
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import '../widgets/privacy_cover_blur.dart';
 import 'package:provider/provider.dart';
 
 import '../models/online_models.dart';
@@ -24,23 +25,39 @@ class LikedTab extends StatelessWidget {
     final liked = library.likedRjCodes.toList();
 
     if (liked.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(UiSpacing.xLarge),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.favorite_border,
-                  size: 56, color: scheme.onSurfaceVariant),
-              const SizedBox(height: UiSpacing.medium),
-              Text('还没有喜欢的作品',
-                  style: TextStyle(color: scheme.onSurfaceVariant)),
-              const SizedBox(height: UiSpacing.xSmall),
-              Text('作品详情页点 ♥ 标记；这是本机标记，不与账号收藏混淆',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                      fontSize: 12, color: scheme.onSurfaceVariant)),
-            ],
+      // 011：大字/矮视口下空态可能高于视口——可滚动居中（LayoutBuilder
+      // 保证内容矮于视口时仍居中），非滚动 Column 不再溢出。
+      return LayoutBuilder(
+        builder: (context, constraints) => SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: constraints.maxHeight),
+            child: Padding(
+              padding: const EdgeInsets.all(UiSpacing.xLarge),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.favorite_border,
+                    size: 56,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(height: UiSpacing.medium),
+                  Text(
+                    '还没有喜欢的作品',
+                    style: TextStyle(color: scheme.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: UiSpacing.xSmall),
+                  Text(
+                    '作品详情页点 ♥ 标记；这是本机标记，不与账号收藏混淆',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       );
@@ -58,10 +75,10 @@ class LikedTab extends StatelessWidget {
       itemBuilder: (context, index) {
         final rj = liked[index];
         final local = byRj[rj];
-        final title =
-            local?.title ?? library.likedTitles[rj] ?? rj;
+        final title = local?.title ?? library.likedTitles[rj] ?? rj;
         final numeric = int.tryParse(
-            rj.replaceFirst(RegExp(r'^(RJ|BJ|VJ)', caseSensitive: false), ''));
+          rj.replaceFirst(RegExp(r'^(RJ|BJ|VJ)', caseSensitive: false), ''),
+        );
         return ListTile(
           leading: local?.coverPath != null
               ? SizedBox(
@@ -69,18 +86,23 @@ class LikedTab extends StatelessWidget {
                   height: 46,
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(6),
-                    child: Image.file(
-                      File(local!.coverPath!),
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Icon(Icons.album,
-                          color: scheme.onSurfaceVariant),
+                    child: PrivacyCoverBlur(
+                      child: Image.file(
+                        File(local!.coverPath!),
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) =>
+                            Icon(Icons.album, color: scheme.onSurfaceVariant),
+                      ),
                     ),
                   ),
                 )
               : CircleAvatar(
                   backgroundColor: scheme.surfaceContainerHighest,
-                  child: Icon(Icons.album,
-                      size: 20, color: scheme.onSurfaceVariant),
+                  child: Icon(
+                    Icons.album,
+                    size: 20,
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
           title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
           subtitle: Text(
@@ -95,12 +117,19 @@ class LikedTab extends StatelessWidget {
           ),
           onTap: () {
             if (local != null) {
-              Navigator.of(context).push(MaterialPageRoute<void>(
-                  builder: (_) => WorkDetailScreen(work: local)));
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => WorkDetailScreen(work: local),
+                ),
+              );
             } else if (numeric != null) {
-              Navigator.of(context).push(MaterialPageRoute<void>(
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
                   builder: (_) => OnlineWorkDetailScreen(
-                      work: OnlineWork(id: numeric, title: title))));
+                    work: OnlineWork(id: numeric, title: title),
+                  ),
+                ),
+              );
             }
           },
         );

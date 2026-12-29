@@ -19,6 +19,7 @@ Future<void> showWorkStatusSheet(
   BuildContext context, {
   required String? rjCode,
   String? workTitle,
+  int? serverWorkId,
 }) {
   if (rjCode == null || rjCode.isEmpty) {
     return _unavailable(context);
@@ -29,38 +30,54 @@ Future<void> showWorkStatusSheet(
     context,
     dialogTitle: '标记与评分',
     builder: (sheetContext) => Padding(
-        padding: const EdgeInsets.fromLTRB(
-            UiSpacing.large, 0, UiSpacing.large, UiSpacing.large),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // 统一用 sheetContext：外层 context 的 Scaffold/主题在跨 await 后
-            // 不再保证有效，混用两个 context 是 lint 报 use_build_context_synchronously 的常见来源。
-            Text(_heading(workTitle, rjCode),
-                style: Theme.of(sheetContext).textTheme.titleMedium,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis),
-            const SizedBox(height: UiSpacing.xSmall),
-            Text('标记与评分同步到账号（已登录时），本机同时留一份',
-                style: UiTextStyles.supporting.copyWith(
-                    color: Theme.of(sheetContext).colorScheme.onSurfaceVariant)),
-            const SizedBox(height: UiSpacing.medium),
-            // key 带作品号：从 A 曲的 sheet 滑到 B 曲时，StatefulWidget 会
-            // 复用同一个 State 并把 A 的标记显示在 B 上。
-            WorkStatusBar(key: ValueKey('status_$rjCode'),
-                rjCode: rjCode, workTitle: workTitle),
-          ],
-        ),
+      padding: const EdgeInsets.fromLTRB(
+        UiSpacing.large,
+        0,
+        UiSpacing.large,
+        UiSpacing.large,
       ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 统一用 sheetContext：外层 context 的 Scaffold/主题在跨 await 后
+          // 不再保证有效，混用两个 context 是 lint 报 use_build_context_synchronously 的常见来源。
+          Text(
+            _heading(workTitle, rjCode),
+            style: Theme.of(sheetContext).textTheme.titleMedium,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: UiSpacing.xSmall),
+          Text(
+            '标记与评分同步到账号（已登录时），本机同时留一份',
+            style: Theme.of(sheetContext).textTheme.bodySmall,
+          ),
+          const SizedBox(height: UiSpacing.medium),
+          // key 带作品号：从 A 曲的 sheet 滑到 B 曲时，StatefulWidget 会
+          // 复用同一个 State 并把 A 的标记显示在 B 上。
+          WorkStatusBar(
+            key: ValueKey('status_$rjCode'),
+            rjCode: rjCode,
+            workTitle: workTitle,
+            serverWorkId: serverWorkId,
+          ),
+        ],
+      ),
+    ),
   );
 }
 
 /// 同一 sheet，从播放页调用（读当前曲目）。
 Future<void> showWorkStatusSheetForTrack(
-        BuildContext context, AudioTrack? track) =>
-    showWorkStatusSheet(context,
-        rjCode: track?.rjCode, workTitle: track?.artist);
+  BuildContext context,
+  AudioTrack? track,
+) => showWorkStatusSheet(
+  context,
+  rjCode: track?.rjCode,
+  workTitle: track?.artist,
+  serverWorkId: track?.onlineWorkId,
+);
 
 /// 未识别作品：给一屏解释，而不是一个点了必失败的按钮。
 Future<void> _unavailable(BuildContext context) {
@@ -70,8 +87,7 @@ Future<void> _unavailable(BuildContext context) {
     builder: (context) => Text(
       '这个作品还没识别出 RJ 号，暂时无法标记进度与评分。\n'
       '在作品详情页手动补录 RJ 号后即可标记。',
-      style: UiTextStyles.supporting
-          .copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+      style: Theme.of(context).textTheme.bodySmall,
     ),
   );
 }

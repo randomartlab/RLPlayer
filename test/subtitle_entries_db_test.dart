@@ -42,33 +42,48 @@ void main() {
 
   group('v13 迁移', () {
     test('建出 subtitle_entries 且列齐全', () async {
-      final cols = (await raw.rawQuery('PRAGMA table_info(subtitle_entries)'))
-          .map((c) => c['name'] as String)
-          .toSet();
+      final cols = (await raw.rawQuery(
+        'PRAGMA table_info(subtitle_entries)',
+      )).map((c) => c['name'] as String).toSet();
       expect(
-          cols,
-          containsAll([
-            'path', 'name', 'directory', 'relative_path', 'size_bytes',
-            'modified_at', 'source', 'extension', 'work_key', 'match_key',
-          ]));
+        cols,
+        containsAll([
+          'path',
+          'name',
+          'directory',
+          'relative_path',
+          'size_bytes',
+          'modified_at',
+          'source',
+          'extension',
+          'work_key',
+          'match_key',
+        ]),
+      );
     });
 
     test('三个索引都建上（按作品/按匹配键/按来源查询靠它们）', () async {
-      final indexes = (await raw
-              .rawQuery("SELECT name FROM sqlite_master WHERE type = 'index' "
-                  "AND tbl_name = 'subtitle_entries'"))
-          .map((r) => r['name'] as String)
-          .toSet();
-      expect(indexes,
-          containsAll(['idx_subtitle_work', 'idx_subtitle_match', 'idx_subtitle_source']));
+      final indexes = (await raw.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type = 'index' "
+        "AND tbl_name = 'subtitle_entries'",
+      )).map((r) => r['name'] as String).toSet();
+      expect(
+        indexes,
+        containsAll([
+          'idx_subtitle_work',
+          'idx_subtitle_match',
+          'idx_subtitle_source',
+        ]),
+      );
     });
 
     test('重复执行 v12→v13 幂等（表已存在不报错）', () async {
       await LocalLibraryDatabase.runMigrations(raw, from: 12, to: 13);
       await LocalLibraryDatabase.runMigrations(raw, from: 12, to: 13);
       expect(
-          (await raw.rawQuery('PRAGMA table_info(subtitle_entries)')).length,
-          greaterThan(0));
+        (await raw.rawQuery('PRAGMA table_info(subtitle_entries)')).length,
+        greaterThan(0),
+      );
     });
 
     test('全新安装（onCreate 路径）也建出这张表', () async {
@@ -77,12 +92,15 @@ void main() {
       // 有、新用户没有。
       final fresh = await factory.openDatabase(inMemoryDatabasePath);
       try {
-        await LocalLibraryDatabase.runMigrations(fresh,
-            from: 1, to: 13, withBaseTables: true);
-        final cols = (await fresh
-                .rawQuery('PRAGMA table_info(subtitle_entries)'))
-            .map((c) => c['name'] as String)
-            .toSet();
+        await LocalLibraryDatabase.runMigrations(
+          fresh,
+          from: 1,
+          to: 13,
+          withBaseTables: true,
+        );
+        final cols = (await fresh.rawQuery(
+          'PRAGMA table_info(subtitle_entries)',
+        )).map((c) => c['name'] as String).toSet();
         expect(cols, containsAll(['path', 'work_key', 'match_key', 'source']));
       } finally {
         await fresh.close();
@@ -122,8 +140,9 @@ void main() {
 
     test('脏行（source 值不认识）回落 library，不整页崩', () async {
       await db.replaceSubtitleEntries([entry('a.lrc')]);
-      await raw.update('subtitle_entries', {'source': 'from_the_future'},
-          where: '1 = 1');
+      await raw.update('subtitle_entries', {
+        'source': 'from_the_future',
+      }, where: '1 = 1');
       final back = (await db.querySubtitleEntries()).single;
       expect(back.source, SubtitleSource.library);
     });
@@ -153,8 +172,7 @@ void main() {
       ]);
       final rows = await db.querySubtitleEntries();
       expect(rows.length, 3, reason: '同 path 替换 + 新增一条，不是两条同 path');
-      expect(
-          rows.firstWhere((e) => e.path == a.path).sizeBytes, 999);
+      expect(rows.firstWhere((e) => e.path == a.path).sizeBytes, 999);
     });
 
     test('upsert 空列表直接返回，不开空事务', () async {
@@ -173,8 +191,11 @@ void main() {
     });
 
     test('批量删；路径不存在时静默（已删过的二次删除不报错）', () async {
-      await db.replaceSubtitleEntries(
-          [entry('RJ1/a.lrc'), entry('RJ1/b.lrc'), entry('RJ1/c.lrc')]);
+      await db.replaceSubtitleEntries([
+        entry('RJ1/a.lrc'),
+        entry('RJ1/b.lrc'),
+        entry('RJ1/c.lrc'),
+      ]);
       await db.deleteSubtitleEntriesAt(['/lib/RJ1/a.lrc', '/lib/ghost.lrc']);
       expect((await db.querySubtitleEntries()).length, 2);
     });
@@ -217,18 +238,23 @@ void main() {
     test('关键词命中文件名与相对路径（大小写不敏感由 LIKE 承担）', () async {
       expect((await db.querySubtitleEntries(keyword: 'track02')).length, 1);
       expect((await db.querySubtitleEntries(keyword: '未知作品')).length, 1);
-      expect((await db.querySubtitleEntries(keyword: '  ')).length, 4,
-          reason: '空白关键词不过滤');
+      expect(
+        (await db.querySubtitleEntries(keyword: '  ')).length,
+        4,
+        reason: '空白关键词不过滤',
+      );
     });
 
     test('workKey + folder + keyword 可同时成立', () async {
       final rows = await db.querySubtitleEntries(
-          workKey: 'RJ1000002', folder: 'RJ1000002/deep', keyword: 'track');
+        workKey: 'RJ1000002',
+        folder: 'RJ1000002/deep',
+        keyword: 'track',
+      );
       expect(rows.map((e) => e.name), ['track02.srt']);
     });
 
-    test('按 workKey=null 查不到（无作品号的条目要另外拿，不靠这个参数）',
-        () async {
+    test('按 workKey=null 查不到（无作品号的条目要另外拿，不靠这个参数）', () async {
       // 明确这个限制：workKey 传值只命中有号的行。
       expect((await db.querySubtitleEntries(workKey: 'RJ9999999')), isEmpty);
     });
@@ -236,8 +262,7 @@ void main() {
 
   group('统计', () {
     test('统计条目数与占用字节；空表是 0/0 而不是抛错', () async {
-      await db.replaceSubtitleEntries(
-          [entry('a.lrc'), entry('b.lrc')]);
+      await db.replaceSubtitleEntries([entry('a.lrc'), entry('b.lrc')]);
       var stats = await db.subtitleLibraryStats();
       expect(stats.count, 2);
       expect(stats.bytes, 200);

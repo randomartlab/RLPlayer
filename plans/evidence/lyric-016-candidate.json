@@ -1,0 +1,107 @@
+{
+  "runtime": "macOS arm64 Flutter profile",
+  "viewportDp": [
+    800,
+    544
+  ],
+  "refreshHz": 60,
+  "frameBudgetMs": 16.666666666666668,
+  "seeksPerRun": 30,
+  "seed": 16,
+  "requestedSeekIntervalMs": 50,
+  "rounds": [
+    {
+      "lines": 100,
+      "pids": [
+        77435,
+        77534,
+        77565
+      ],
+      "mountMs": 23.808,
+      "buildP95Ms": 6.791,
+      "rasterP95Ms": 0.853,
+      "beforeRssMiB": 118.9375,
+      "firstLayoutRssMiB": 133.328125,
+      "warmRssMiB": 131.6875,
+      "endRssMiB": 133.96875,
+      "withinBudget": [
+        true,
+        true,
+        true
+      ],
+      "alignmentErrorDp": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "allAligned": true,
+      "frames": [
+        91,
+        111,
+        112
+      ]
+    },
+    {
+      "lines": 1000,
+      "pids": [
+        77618,
+        77655,
+        77728
+      ],
+      "mountMs": 123.837,
+      "buildP95Ms": 2.847,
+      "rasterP95Ms": 0.55,
+      "beforeRssMiB": 119.078125,
+      "firstLayoutRssMiB": 131.609375,
+      "warmRssMiB": 136.90625,
+      "endRssMiB": 140.09375,
+      "withinBudget": [
+        true,
+        true,
+        true
+      ],
+      "alignmentErrorDp": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "allAligned": true,
+      "frames": [
+        113,
+        113,
+        114
+      ]
+    },
+    {
+      "lines": 5000,
+      "pids": [
+        77821,
+        77863,
+        77906
+      ],
+      "mountMs": 603.451,
+      "buildP95Ms": 2.934,
+      "rasterP95Ms": 0.536,
+      "beforeRssMiB": 119,
+      "firstLayoutRssMiB": 136.578125,
+      "warmRssMiB": 141.171875,
+      "endRssMiB": 135.65625,
+      "withinBudget": [
+        true,
+        true,
+        true
+      ],
+      "alignmentErrorDp": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "allAligned": true,
+      "frames": [
+        113,
+        113,
+        112
+      ]
+    }
+  ]
+}

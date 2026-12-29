@@ -110,34 +110,37 @@ Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,你好，世界，第三段
 
   group('统一入口 parseSubtitle', () {
     test('按扩展名分派', () {
-      expect(parseSubtitle('[Events]\n', filePath: 'a.ass'), isNull,
-          reason: '只有段名没有 Dialogue 行 → 无字幕，不应假装有');
       expect(
-          parseSubtitle('1\n00:00:01,000 --> 00:00:02,000\n句子\n',
-              filePath: 'x.SRT')!
-              .lines
-              .single
-              .text,
-          '句子');
-      expect(parseSubtitle('[00:00:01.00]歌词行', filePath: 'y.lrc')!
-          .lines
-          .single
-          .text, '歌词行');
+        parseSubtitle('[Events]\n', filePath: 'a.ass'),
+        isNull,
+        reason: '只有段名没有 Dialogue 行 → 无字幕，不应假装有',
+      );
+      expect(
+        parseSubtitle(
+          '1\n00:00:01,000 --> 00:00:02,000\n句子\n',
+          filePath: 'x.SRT',
+        )!.lines.single.text,
+        '句子',
+      );
+      expect(
+        parseSubtitle('[00:00:01.00]歌词行', filePath: 'y.lrc')!.lines.single.text,
+        '歌词行',
+      );
       // LRC 的双形态：[mm:ss.xx] 与 [hh:mm:ss.xx] 都要认。
       expect(
-          parseSubtitle('[01:02:03.45]带小时', filePath: 'y.lrc')!
-              .lines
-              .single
-              .timestamp
-              .inMilliseconds,
-          3723450); // 1h02m03.45s
+        parseSubtitle(
+          '[01:02:03.45]带小时',
+          filePath: 'y.lrc',
+        )!.lines.single.timestamp.inMilliseconds,
+        3723450,
+      ); // 1h02m03.45s
       expect(
-          parseSubtitle('[02:03.45]不带小时', filePath: 'y.lrc')!
-              .lines
-              .single
-              .timestamp
-              .inMilliseconds,
-          123450);
+        parseSubtitle(
+          '[02:03.45]不带小时',
+          filePath: 'y.lrc',
+        )!.lines.single.timestamp.inMilliseconds,
+        123450,
+      );
     });
 
     test('无扩展名时按内容嗅探（ASS 特征）', () {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
@@ -9,6 +10,25 @@ import '../models/audio_track.dart';
 import 'cover_blur.dart';
 import 'playback_session_store.dart';
 import 'privacy_mode.dart';
+
+MediaItem protectedMediaItem(
+  AudioTrack track,
+  PrivacyModeSettings privacy, {
+  Uri? processedArtwork,
+  Duration? duration,
+}) => MediaItem(
+  id: track.id,
+  title: privacy.titleOverride() ?? track.title,
+  artist: privacy.hidesArtist ? null : track.artist,
+  artUri: privacy.coverShouldBlur
+      ? processedArtwork
+      : (track.artworkPath?.isNotEmpty == true
+            ? Uri.file(track.artworkPath!)
+            : (track.artworkUrl?.startsWith('http') == true
+                  ? Uri.tryParse(track.artworkUrl!)
+                  : null)),
+  duration: duration,
+);
 
 /// 播放内核服务（KikoFlu 播放组合沿用：just_audio + audio_service）。
 ///
@@ -30,6 +50,20 @@ class AudioPlayerHandler extends BaseAudioHandler {
       final enhancer = AndroidLoudnessEnhancer();
       _enhancer = enhancer;
       _player = AudioPlayer(
+        useProxyForRequestHeaders: false,
+        audioLoadConfiguration: const AudioLoadConfiguration(
+          androidLoadControl: AndroidLoadControl(
+            minBufferDuration: Duration(seconds: 20),
+            maxBufferDuration: Duration(seconds: 90),
+            bufferForPlaybackDuration: Duration(milliseconds: 500),
+            bufferForPlaybackAfterRebufferDuration: Duration(
+              milliseconds: 1200,
+            ),
+            backBufferDuration: Duration(seconds: 30),
+            targetBufferBytes: 32 * 1024 * 1024,
+            prioritizeTimeOverSizeThresholds: false,
+          ),
+        ),
         audioPipeline: AudioPipeline(androidAudioEffects: [enhancer]),
       );
     } else {
@@ -85,6 +119,7 @@ class AudioPlayerHandler extends BaseAudioHandler {
   /// 换曲期间的标记：上报状态硬压成 buffering（kikoflu 同款 hack，
   /// 否则通知栏按钮在切歌瞬间灰掉点不动）。
   bool _isSwitchingTrack = false;
+  int _loadGeneration = 0;
 
   /// completed 事件防重入（抖动会连跳两首）。
   bool _handlingTrackCompletion = false;
@@ -137,10 +172,10 @@ class AudioPlayerHandler extends BaseAudioHandler {
         debugPrint('[Audio] LoudnessEnhancer 不可用：$e');
       }
     }
-    final volume = _gainDb < 0
+    final volume = _gainDb < 0 || Platform.isMacOS
         ? _userVolume * _pow10(_gainDb / 20) * _fadeFactor
         : _userVolume * _fadeFactor;
-    await _player.setVolume(volume.clamp(0.0, 1.0));
+    await _player.setVolume(volume.clamp(0.0, Platform.isMacOS ? 4.0 : 1.0));
   }
 
   static double _pow10(double x) {
@@ -205,8 +240,7 @@ class AudioPlayerHandler extends BaseAudioHandler {
             await _loadIndex(_currentIndex, autoPlay: true);
           case LoopMode.all:
             final next = _currentIndex + 1;
-            await _loadIndex(
-                next < _queue.length ? next : 0, autoPlay: true);
+            await _loadIndex(next < _queue.length ? next : 0, autoPlay: true);
           case LoopMode.off:
             final next = _currentIndex + 1;
             if (next < _queue.length) {
@@ -227,8 +261,7 @@ class AudioPlayerHandler extends BaseAudioHandler {
 
   void _startSessionCheckpoint() {
     _sessionCheckpointTimer?.cancel();
-    _sessionCheckpointTimer =
-        Timer.periodic(const Duration(seconds: 5), (_) {
+    _sessionCheckpointTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       if (_player.playing) unawaited(flushSession());
     });
   }
@@ -248,14 +281,16 @@ class AudioPlayerHandler extends BaseAudioHandler {
   /// 立即落盘当前队列与进度（暂停/后台/seek/切歌时调用）。
   Future<void> flushSession() async {
     if (_queue.isEmpty || _sessionCompleted) return;
-    _sessionWrite = _sessionWrite.then((_) => _sessionStore.save(
-          PlaybackSnapshot(
-            queue: List.of(_queue),
-            index: _currentIndex,
-            positionMs: _player.position.inMilliseconds,
-            ownerKey: _sessionOwnerKey,
-          ),
-        ));
+    _sessionWrite = _sessionWrite.then(
+      (_) => _sessionStore.save(
+        PlaybackSnapshot(
+          queue: List.of(_queue),
+          index: _currentIndex,
+          positionMs: _player.position.inMilliseconds,
+          ownerKey: _sessionOwnerKey,
+        ),
+      ),
+    );
     return _sessionWrite;
   }
 
@@ -269,9 +304,15 @@ class AudioPlayerHandler extends BaseAudioHandler {
       ..addAll(snapshot.queue);
     _currentIndex = snapshot.index.clamp(0, _queue.length - 1);
     _sessionCompleted = false;
-    await _loadIndex(_currentIndex, autoPlay: false, startAtMs: snapshot.positionMs);
-    debugPrint('[Session] 已恢复队列 ${_queue.length} 首，'
-        '第 ${_currentIndex + 1} 首 @${snapshot.positionMs}ms');
+    await _loadIndex(
+      _currentIndex,
+      autoPlay: false,
+      startAtMs: snapshot.positionMs,
+    );
+    debugPrint(
+      '[Session] 已恢复队列 ${_queue.length} 首，'
+      '第 ${_currentIndex + 1} 首 @${snapshot.positionMs}ms',
+    );
     return true;
   }
 
@@ -340,33 +381,17 @@ class AudioPlayerHandler extends BaseAudioHandler {
         return;
       }
       final privacy = PrivacyModeStore.instance.current;
-      mediaItem.add(MediaItem(
-        id: track.id,
-        // 防社死（T-H03）：标题与艺术家一起换/一起隐。只换标题不隐艺术家
-        // 等于露一半——ASMR 的社团名本身就够认出来是什么作品。
-        title: privacy.titleOverride() ?? track.title,
-        artist: privacy.hidesArtist ? null : track.artist,
-        artUri: _privacyArtUri ?? _plainArtUri(track),
-        duration: _player.duration,
-      ));
+      mediaItem.add(
+        protectedMediaItem(
+          track,
+          privacy,
+          processedArtwork: _privacyArtUri,
+          duration: _player.duration,
+        ),
+      );
     } catch (e) {
       debugPrint('[Audio] MediaItem 更新失败（不影响播放）：$e');
     }
-  }
-
-  /// 未开启封面模糊时的通知栏封面。
-  static Uri? _plainArtUri(AudioTrack track) {
-    final path = track.artworkPath;
-    if (path != null && path.isNotEmpty) {
-      try {
-        return Uri.file(path);
-      } catch (_) {
-        return null;
-      }
-    }
-    final url = track.artworkUrl;
-    if (url == null || !url.startsWith('http')) return null;
-    return Uri.tryParse(url);
   }
 
   /// 按防社死设置重算通知栏封面（切歌与设置变更都要调）。
@@ -388,6 +413,9 @@ class AudioPlayerHandler extends BaseAudioHandler {
       _notifyPlaybackState();
       return;
     }
+    // Publish the protected item before any asynchronous image processing.
+    _privacyArtUri = null;
+    _notifyPlaybackState();
     final path = track.artworkPath;
     if (path == null || path.isEmpty) {
       _privacyArtUri = null;
@@ -406,8 +434,10 @@ class AudioPlayerHandler extends BaseAudioHandler {
   }
 
   /// 设置队列并从 [initialIndex] 开始播放。
-  Future<void> playTracks(List<AudioTrack> tracks,
-      {int initialIndex = 0}) async {
+  Future<void> playTracks(
+    List<AudioTrack> tracks, {
+    int initialIndex = 0,
+  }) async {
     _sessionCompleted = false;
     _queue
       ..clear()
@@ -415,9 +445,13 @@ class AudioPlayerHandler extends BaseAudioHandler {
     await _loadIndex(initialIndex, autoPlay: true);
   }
 
-  Future<void> _loadIndex(int index,
-      {required bool autoPlay, int startAtMs = 0}) async {
+  Future<void> _loadIndex(
+    int index, {
+    required bool autoPlay,
+    int startAtMs = 0,
+  }) async {
     if (index < 0 || index >= _queue.length) return;
+    final generation = ++_loadGeneration;
     _isSwitchingTrack = true;
     _notifyPlaybackState();
     try {
@@ -431,24 +465,30 @@ class AudioPlayerHandler extends BaseAudioHandler {
       final source = _sourceFor(track);
       await _player.setAudioSource(
         source,
-        initialPosition:
-            startAtMs > 0 ? Duration(milliseconds: startAtMs) : null,
+        initialPosition: startAtMs > 0
+            ? Duration(milliseconds: startAtMs)
+            : null,
       );
+      if (generation != _loadGeneration) return;
       _notifyPlaybackState();
       if (autoPlay) {
         // 关键：不能 await —— play() 的 Future 要等暂停/停止/播完才完成，
         // await 会把调用方（作品页/历史/歌单/字幕库）挂死到整首播完。
-        unawaited(_player.play().catchError((Object e) {
-          debugPrint('[Audio] play() 失败：$e');
-          return null;
-        }));
+        unawaited(
+          _player.play().catchError((Object e) {
+            debugPrint('[Audio] play() 失败：$e');
+            return null;
+          }),
+        );
       }
       unawaited(flushSession());
     } catch (e) {
       debugPrint('[Audio] 音源加载失败：$e');
     } finally {
-      _isSwitchingTrack = false;
-      _notifyPlaybackState();
+      if (generation == _loadGeneration) {
+        _isSwitchingTrack = false;
+        _notifyPlaybackState();
+      }
     }
   }
 
@@ -458,9 +498,28 @@ class AudioPlayerHandler extends BaseAudioHandler {
       return AudioSource.asset(source.substring('asset:'.length));
     }
     if (source.startsWith('http://') || source.startsWith('https://')) {
-      return AudioSource.uri(Uri.parse(source));
+      return AudioSource.uri(
+        Uri.parse(source),
+        headers: track.headers.isEmpty ? null : track.headers,
+      );
     }
     return AudioSource.file(source);
+  }
+
+  /// 当前本地音轨文件被替换后按同一路径重新加载：保留播放进度与播放/暂停状态。
+  Future<void> reloadCurrentFromDisk() async {
+    final track = currentTrack;
+    if (track == null) return;
+    final source = track.source;
+    final local = source.startsWith('/') || source.startsWith('file://');
+    if (!local) return;
+    final positionMs = _player.position.inMilliseconds;
+    final wasPlaying = _player.playing;
+    await _loadIndex(
+      _currentIndex,
+      autoPlay: wasPlaying,
+      startAtMs: positionMs,
+    );
   }
 
   AudioTrack? get currentTrack {
@@ -487,6 +546,7 @@ class AudioPlayerHandler extends BaseAudioHandler {
 
   @override
   Future<void> stop() async {
+    _loadGeneration++;
     _stopSessionCheckpoint();
     await _player.stop();
     _queue.clear();

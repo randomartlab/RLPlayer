@@ -1,6 +1,3 @@
-import 'dart:io';
-
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:provider/provider.dart';
@@ -9,9 +6,9 @@ import '../models/online_models.dart';
 import '../models/work.dart';
 import '../providers/library_provider.dart';
 import '../providers/mirror_provider.dart';
-import '../utils/cover_loading.dart';
 import '../utils/ui_tokens.dart';
-import 'online_work_detail_screen.dart';
+import '../widgets/enhanced_work_card.dart';
+import 'online_works_screen.dart';
 import 'work_detail_screen.dart';
 
 /// 标签筛选页（用户需求 2026-09-01：点标签直接过滤）。
@@ -52,8 +49,9 @@ class _TagFilterScreenState extends State<TagFilterScreen> {
   Future<void> _load() async {
     if (widget.online) {
       try {
-        final works =
-            await context.read<MirrorProvider>().api.searchWorks(widget.tag);
+        final works = await context.read<MirrorProvider>().api.searchWorks(
+          widget.tag,
+        );
         if (mounted) {
           setState(() {
             _onlineWorks = works;
@@ -73,7 +71,8 @@ class _TagFilterScreenState extends State<TagFilterScreen> {
     for (final work in library.works) {
       var hit = switch (widget.field) {
         FilterField.circle =>
-          work.circleName == widget.tag || work.circleName?.contains(widget.tag) == true,
+          work.circleName == widget.tag ||
+              work.circleName?.contains(widget.tag) == true,
         FilterField.vas =>
           work.vasNames.contains(widget.tag) ||
               work.vasNames.any((v) => v.contains(widget.tag)),
@@ -119,132 +118,47 @@ class _TagFilterScreenState extends State<TagFilterScreen> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : count == 0
-              ? Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.label_off_outlined,
-                          size: 56, color: scheme.onSurfaceVariant),
-                      const SizedBox(height: UiSpacing.medium),
-                      Text(
-                        widget.online ? 'asmr.one 未搜到该标签作品' : '本地库没有该标签的作品',
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleMedium
-                            ?.copyWith(color: scheme.onSurfaceVariant),
-                      ),
-                    ],
+          ? Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.label_off_outlined,
+                    size: 56,
+                    color: scheme.onSurfaceVariant,
                   ),
-                )
-              : MasonryGridView.count(
-                  padding: const EdgeInsets.all(UiSpacing.small),
-                  crossAxisCount: 2,
-                  mainAxisSpacing: UiSpacing.small,
-                  crossAxisSpacing: UiSpacing.small,
-                  itemCount: count,
-                  itemBuilder: (context, index) => widget.online
-                      ? _OnlineTagCard(work: _onlineWorks[index])
-                      : _LocalTagCard(work: _localWorks[index]),
-                ),
+                  const SizedBox(height: UiSpacing.medium),
+                  Text(
+                    widget.online ? 'asmr.one 未搜到该标签作品' : '本地库没有该标签的作品',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            )
+          : MasonryGridView.count(
+              padding: const EdgeInsets.all(UiSpacing.small),
+              crossAxisCount: 2,
+              mainAxisSpacing: UiSpacing.small,
+              crossAxisSpacing: UiSpacing.small,
+              itemCount: count,
+              itemBuilder: (context, index) => widget.online
+                  ? OnlineWorkBrowserCard(work: _onlineWorks[index])
+                  : _LocalTagCard(work: _localWorks[index]),
+            ),
     );
   }
 }
 
 class _LocalTagCard extends StatelessWidget {
   const _LocalTagCard({required this.work});
-
   final Work work;
-
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(
-            builder: (context) => WorkDetailScreen(work: work)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          AspectRatio(
-            aspectRatio: 4 / 3,
-            child: Container(
-              decoration: BoxDecoration(
-                color: scheme.primaryContainer,
-                borderRadius: BorderRadius.circular(UiRadii.control),
-              ),
-              child: work.coverPath != null
-                  ? ClipRRect(
-                      borderRadius: BorderRadius.circular(UiRadii.control),
-                      child: Image.file(
-                        File(work.coverPath!),
-                        fit: BoxFit.cover,
-                        width: double.infinity,
-                        errorBuilder: (_, _, _) =>
-                            const SizedBox.shrink(),
-                      ),
-                    )
-                  : Center(
-                      child: Text(work.rjCode ?? '',
-                          style: TextStyle(
-                              color: scheme.onPrimaryContainer,
-                              fontSize: 12)),
-                    ),
-            ),
-          ),
-          const SizedBox(height: UiSpacing.xSmall),
-          Text(work.title,
-              maxLines: null,
-              style: const TextStyle(
-                  fontSize: 13, height: 1.3, fontWeight: FontWeight.w500)),
-        ],
-      ),
-    );
-  }
-}
-
-class _OnlineTagCard extends StatelessWidget {
-  const _OnlineTagCard({required this.work});
-
-  final OnlineWork work;
-
-  @override
-  Widget build(BuildContext context) {
-    final mirror = context.read<MirrorProvider>();
-    final scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(
-            builder: (context) => OnlineWorkDetailScreen(work: work)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          AspectRatio(
-            aspectRatio: 4 / 3,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(UiRadii.control),
-              child: CachedNetworkImage(
-                imageUrl: mirror.api.coverUrl(work.id),
-                fit: BoxFit.cover,
-                width: double.infinity,
-                memCacheWidth: coverCacheWidthForColumns(context, columns: 2),
-                placeholder: (context, url) =>
-                    Container(color: scheme.surfaceContainerHighest),
-                errorWidget: (context, url, error) => Container(
-                    color: scheme.surfaceContainerHighest,
-                    child: Icon(Icons.album,
-                        color: scheme.onSurfaceVariant)),
-              ),
-            ),
-          ),
-          const SizedBox(height: UiSpacing.xSmall),
-          Text(work.title,
-              maxLines: null,
-              style: const TextStyle(
-                  fontSize: 13, height: 1.3, fontWeight: FontWeight.w500)),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => EnhancedWorkCard(
+    work: work,
+    onTap: () => Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => WorkDetailScreen(work: work)),
+    ),
+  );
 }

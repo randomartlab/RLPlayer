@@ -15,10 +15,14 @@ import 'package:path/path.dart' as p;
 void main() {
   group('sanitizeArchivePath', () {
     test('正常相对路径原样通过（Windows 反斜杠归一为正斜杠）', () {
-      expect(sanitizeArchivePath('RJ1234567/track01.lrc'),
-          'RJ1234567/track01.lrc');
-      expect(sanitizeArchivePath(r'RJ1234567\sub\track01.lrc'),
-          'RJ1234567/sub/track01.lrc');
+      expect(
+        sanitizeArchivePath('RJ1234567/track01.lrc'),
+        'RJ1234567/track01.lrc',
+      );
+      expect(
+        sanitizeArchivePath(r'RJ1234567\sub\track01.lrc'),
+        'RJ1234567/sub/track01.lrc',
+      );
     });
 
     test('空段与 . 段被归一，不算攻击', () {
@@ -59,8 +63,10 @@ void main() {
     });
 
     test('文件名中间带空格与点完全合法，不能误拒', () {
-      expect(sanitizeArchivePath('RJ001/track 01 ver.2.lrc'),
-          'RJ001/track 01 ver.2.lrc');
+      expect(
+        sanitizeArchivePath('RJ001/track 01 ver.2.lrc'),
+        'RJ001/track 01 ver.2.lrc',
+      );
     });
 
     test('超长路径拒绝（>240）', () {
@@ -99,11 +105,16 @@ void main() {
       });
       final stats = ArchivePlanStats();
       final plan = planArchive(
-          archive: archive, sourceArchive: 'pack.zip', stats: stats);
+        archive: archive,
+        sourceArchive: 'pack.zip',
+        stats: stats,
+      );
       // .txt 不可导：详情页与扫描引擎都不认它，收进来只会变成
       // "入库了但永远匹配不上音轨"的死条目。
-      expect(plan.entries.map((e) => e.relativePath).toList(),
-          ['RJ001/a.lrc', 'RJ001/b.srt']);
+      expect(plan.entries.map((e) => e.relativePath).toList(), [
+        'RJ001/a.lrc',
+        'RJ001/b.srt',
+      ]);
       expect(stats.kept, 2);
       expect(stats.skippedExtension, 2);
       expect(stats.firstRejectedPath, contains('cover.jpg'));
@@ -111,8 +122,10 @@ void main() {
     });
 
     test('可导入白名单与匹配层扩展名同源（三处不分叉）', () {
-      expect(kImportableSubtitleExtensions.toSet(),
-          matchSubtitleExtensions.toSet());
+      expect(
+        kImportableSubtitleExtensions.toSet(),
+        matchSubtitleExtensions.toSet(),
+      );
     });
 
     test('穿越条目被拒但不中断整包，其余照常可导', () {
@@ -123,7 +136,10 @@ void main() {
       });
       final stats = ArchivePlanStats();
       final plan = planArchive(
-          archive: archive, sourceArchive: 'pack.zip', stats: stats);
+        archive: archive,
+        sourceArchive: 'pack.zip',
+        stats: stats,
+      );
       expect(plan.entries.length, 1);
       expect(plan.entries.single.relativePath, 'RJ001/good.lrc');
       expect(stats.skippedUnsafe, 2);
@@ -133,7 +149,10 @@ void main() {
       final archive = buildArchive({'RJ001/empty.lrc': ''});
       final stats = ArchivePlanStats();
       final plan = planArchive(
-          archive: archive, sourceArchive: 'pack.zip', stats: stats);
+        archive: archive,
+        sourceArchive: 'pack.zip',
+        stats: stats,
+      );
       expect(plan.entries, isEmpty);
       expect(stats.skippedEmpty, 1);
     });
@@ -143,7 +162,10 @@ void main() {
       archive.add(ArchiveFile('big.lrc', kMaxEntryBytes + 1, const [1, 2, 3]));
       final stats = ArchivePlanStats();
       final plan = planArchive(
-          archive: archive, sourceArchive: 'pack.zip', stats: stats);
+        archive: archive,
+        sourceArchive: 'pack.zip',
+        stats: stats,
+      );
       expect(plan.entries, isEmpty);
       expect(stats.skippedTooBig, 1);
     });
@@ -155,8 +177,13 @@ void main() {
       }
       expect(
         () => planArchive(archive: archive, sourceArchive: 'pack.zip'),
-        throwsA(isA<SubtitleArchiveException>()
-            .having((e) => e.message, 'message', contains('总大小'))),
+        throwsA(
+          isA<SubtitleArchiveException>().having(
+            (e) => e.message,
+            'message',
+            contains('总大小'),
+          ),
+        ),
         reason: '64MB / 7MB ≈ 9 条即触发，12 条必然超',
       );
     });
@@ -168,8 +195,13 @@ void main() {
       }
       expect(
         () => planArchive(archive: archive, sourceArchive: 'pack.zip'),
-        throwsA(isA<SubtitleArchiveException>()
-            .having((e) => e.message, 'message', contains('条目过多'))),
+        throwsA(
+          isA<SubtitleArchiveException>().having(
+            (e) => e.message,
+            'message',
+            contains('条目过多'),
+          ),
+        ),
       );
     });
   });
@@ -202,31 +234,37 @@ void main() {
         'RJ001/nested/track02.srt': 'ok',
       });
       final plan = planArchive(archive: archive, sourceArchive: 'pack.zip');
-      final written =
-          await writeArchivePlan(plan: plan, destRoot: root, folderPrefix: 'pack');
+      final written = await writeArchivePlan(
+        plan: plan,
+        destRoot: root,
+        folderPrefix: 'pack',
+      );
       expect(written.length, 2);
       expect(
-          File(p.join(root.path, 'pack', 'RJ001', 'track01.lrc'))
-              .readAsStringSync(),
-          '[00:01.00]第一句',
-          reason: '中文按 UTF-8 往返，不能退化成 codeUnits');
+        File(
+          p.join(root.path, 'pack', 'RJ001', 'track01.lrc'),
+        ).readAsStringSync(),
+        '[00:01.00]第一句',
+        reason: '中文按 UTF-8 往返，不能退化成 codeUnits',
+      );
       expect(
-          File(p.join(root.path, 'pack', 'RJ001', 'nested', 'track02.srt'))
-              .existsSync(),
-          isTrue);
+        File(
+          p.join(root.path, 'pack', 'RJ001', 'nested', 'track02.srt'),
+        ).existsSync(),
+        isTrue,
+      );
     });
 
-    test('folderPrefix 为空（无作品号的散包）时落到根，不误判成绝对路径',
-        () async {
+    test('folderPrefix 为空（无作品号的散包）时落到根，不误判成绝对路径', () async {
       // 回归：曾拼成 '/rel' → sanitizeArchivePath 判绝对路径全部拒收，
       // 这种包一条也导不进来，用户看到的是「导入 0 条」。
-      final archive = buildArchive({
-        'a.lrc': '[00:00.00]a',
-        'sub/b.srt': 'b',
-      });
+      final archive = buildArchive({'a.lrc': '[00:00.00]a', 'sub/b.srt': 'b'});
       final plan = planArchive(archive: archive, sourceArchive: 'pack.zip');
-      final written =
-          await writeArchivePlan(plan: plan, destRoot: root, folderPrefix: '');
+      final written = await writeArchivePlan(
+        plan: plan,
+        destRoot: root,
+        folderPrefix: '',
+      );
       expect(written.length, 2);
       expect(File(p.join(root.path, 'a.lrc')).existsSync(), isTrue);
       expect(File(p.join(root.path, 'sub', 'b.srt')).existsSync(), isTrue);
@@ -237,10 +275,11 @@ void main() {
       final plan = planArchive(archive: archive, sourceArchive: 'pack.zip');
       final stats = ArchivePlanStats();
       final written = await writeArchivePlan(
-          plan: plan,
-          destRoot: root,
-          folderPrefix: '../escape',
-          stats: stats);
+        plan: plan,
+        destRoot: root,
+        folderPrefix: '../escape',
+        stats: stats,
+      );
       expect(written, isEmpty);
       expect(stats.skippedUnsafe, 1);
       expect(root.listSync(), isEmpty);
@@ -249,13 +288,18 @@ void main() {
     test('实际字节数超上限时拒写（声明值合法、内容伪造的情形）', () async {
       final archive = Archive();
       // 声明 10 字节，实际给超限内容 → 计划阶段放行，写出阶段拦住。
-      archive.add(ArchiveFile(
-          'f.lrc', 10, List<int>.filled(kMaxEntryBytes + 1, 65)));
+      archive.add(
+        ArchiveFile('f.lrc', 10, List<int>.filled(kMaxEntryBytes + 1, 65)),
+      );
       final plan = planArchive(archive: archive, sourceArchive: 'pack.zip');
       expect(plan.entries.length, 1, reason: '声明值合法，计划阶段放行');
       final stats = ArchivePlanStats();
       final written = await writeArchivePlan(
-          plan: plan, destRoot: root, folderPrefix: 'p', stats: stats);
+        plan: plan,
+        destRoot: root,
+        folderPrefix: 'p',
+        stats: stats,
+      );
       expect(written, isEmpty);
       expect(stats.skippedTooBig, 1);
     });

@@ -24,6 +24,7 @@
     <!-- 后台播放前台服务（M5 通知栏媒体控制） -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <!-- Android 13+：无通知权限时前台服务通知不可见 → 播放控制入口消失（实机健壮性必修） -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -69,6 +70,10 @@
         <!-- audio_service 官方接入要求：媒体浏览服务 + 媒体按钮接收器。
              tools:replace：插件 manifest 与 app manifest 同名组件属性冲突时，
              manifest merger 会直接报错构建失败（借鉴 kikoflu E-E03）。 -->
+        <service
+            android:name=".SubtitleImportService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <service
             android:name="com.ryanheise.audioservice.AudioService"
             android:foregroundServiceType="mediaPlayback"

@@ -19,16 +19,16 @@ class VideoPreviewScreen extends StatefulWidget {
     required this.path,
     this.title,
     this.headers,
-  })  : url = null,
-        mode = _VideoSource.file;
+  }) : url = null,
+       mode = _VideoSource.file;
 
   const VideoPreviewScreen.network({
     super.key,
     required this.url,
     this.title,
     this.headers,
-  })  : path = null,
-        mode = _VideoSource.network;
+  }) : path = null,
+       mode = _VideoSource.network;
 
   final String? path;
   final String? url;
@@ -68,7 +68,13 @@ class _VideoPreviewScreenState extends State<VideoPreviewScreen> {
     if (path == null || widget.mode != _VideoSource.file) return;
     final base = path.substring(0, path.lastIndexOf('.'));
     for (final ext in const [
-      '.lrc', '.vtt', '.srt', '.ass', '.ssa', '.sbv', '.ttml'
+      '.lrc',
+      '.vtt',
+      '.srt',
+      '.ass',
+      '.ssa',
+      '.sbv',
+      '.ttml',
     ]) {
       final f = File('$base$ext');
       if (!await f.exists()) continue;
@@ -95,12 +101,21 @@ class _VideoPreviewScreenState extends State<VideoPreviewScreen> {
       if (idx != _lineIndex) {
         setState(() => _lineIndex = idx);
         if (_lyricsOverlay && _lyricScroll.hasClients) {
-          final target = (idx * 46.0 - 120).clamp(0.0, double.infinity);
-          _lyricScroll.animateTo(
-            target,
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOut,
+          // 内容尺寸已存在时按实际滚动范围收口，短字幕不越界。
+          final position = _lyricScroll.position;
+          final target = (idx * 46.0 - 120).clamp(
+            position.minScrollExtent,
+            position.maxScrollExtent,
           );
+          if (MediaQuery.disableAnimationsOf(context)) {
+            _lyricScroll.jumpTo(target);
+          } else {
+            _lyricScroll.animateTo(
+              target,
+              duration: UiMotion.primary,
+              curve: UiMotion.entryCurve,
+            );
+          }
         }
       }
     });
@@ -139,9 +154,7 @@ class _VideoPreviewScreenState extends State<VideoPreviewScreen> {
     final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
     final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
     final h = d.inHours;
-    return h > 0
-        ? '${d.inHours}:$m:$s'
-        : '${d.inMinutes.remainder(60)}:$s';
+    return h > 0 ? '${d.inHours}:$m:$s' : '${d.inMinutes.remainder(60)}:$s';
   }
 
   @override
@@ -152,14 +165,16 @@ class _VideoPreviewScreenState extends State<VideoPreviewScreen> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        title: Text(widget.title ?? '视频预览',
-            style: const TextStyle(fontSize: 15)),
+        title: Text(
+          widget.title ?? '视频预览',
+          style: const TextStyle(fontSize: 15),
+        ),
         actions: [
           if (_lyrics != null && !_lyrics!.isEmpty)
             IconButton(
-              icon: Icon(_lyricsOverlay
-                  ? Icons.lyrics_rounded
-                  : Icons.lyrics_outlined),
+              icon: Icon(
+                _lyricsOverlay ? Icons.lyrics_rounded : Icons.lyrics_outlined,
+              ),
               tooltip: '歌词',
               color: Colors.white,
               onPressed: () => setState(() => _lyricsOverlay = !_lyricsOverlay),
@@ -173,20 +188,25 @@ class _VideoPreviewScreenState extends State<VideoPreviewScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.videocam_off_outlined,
-                        size: 56, color: Colors.white70),
+                    Icon(
+                      Icons.videocam_off_outlined,
+                      size: 56,
+                      color: Colors.white70,
+                    ),
                     const SizedBox(height: UiSpacing.medium),
-                    Text(_error!,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: Colors.white70)),
+                    Text(
+                      _error!,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.white70),
+                    ),
                   ],
                 ),
               )
             : !_initDone
-                ? const CircularProgressIndicator(color: Colors.white70)
-                : ctrl == null
-                    ? const SizedBox.shrink()
-                    : _buildPlayer(context, ctrl),
+            ? const CircularProgressIndicator(color: Colors.white70)
+            : ctrl == null
+            ? const SizedBox.shrink()
+            : _buildPlayer(context, ctrl),
       ),
     );
   }
@@ -205,7 +225,9 @@ class _VideoPreviewScreenState extends State<VideoPreviewScreen> {
             child: VideoPlayer(ctrl),
           ),
           // 顶部当前行歌词（随时间轴推进）。
-          if (_lyrics != null && _lineIndex >= 0 && _lineIndex < _lyrics!.lines.length)
+          if (_lyrics != null &&
+              _lineIndex >= 0 &&
+              _lineIndex < _lyrics!.lines.length)
             Positioned(
               left: 24,
               right: 24,
@@ -214,7 +236,9 @@ class _VideoPreviewScreenState extends State<VideoPreviewScreen> {
                   ? const SizedBox.shrink()
                   : Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 8),
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.black54,
                         borderRadius: BorderRadius.circular(10),
@@ -226,9 +250,7 @@ class _VideoPreviewScreenState extends State<VideoPreviewScreen> {
                           color: Colors.white,
                           fontSize: 18,
                           fontWeight: FontWeight.w600,
-                          shadows: [
-                            Shadow(color: Colors.black, blurRadius: 4),
-                          ],
+                          shadows: [Shadow(color: Colors.black, blurRadius: 4)],
                         ),
                       ),
                     ),
@@ -241,9 +263,11 @@ class _VideoPreviewScreenState extends State<VideoPreviewScreen> {
               return IconButton(
                 iconSize: 64,
                 color: Colors.white,
-                icon: Icon(value.isPlaying
-                    ? Icons.pause_circle_filled
-                    : Icons.play_circle_filled),
+                icon: Icon(
+                  value.isPlaying
+                      ? Icons.pause_circle_filled
+                      : Icons.play_circle_filled,
+                ),
                 onPressed: () {
                   value.isPlaying ? ctrl.pause() : ctrl.play();
                   setState(() {});
@@ -265,7 +289,9 @@ class _VideoPreviewScreenState extends State<VideoPreviewScreen> {
                   child: ListView.builder(
                     controller: _lyricScroll,
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 30, vertical: 180),
+                      horizontal: 30,
+                      vertical: 180,
+                    ),
                     itemCount: _lyrics!.lines.length,
                     itemBuilder: (context, i) {
                       final isCurrent = i == _lineIndex;
@@ -275,12 +301,11 @@ class _VideoPreviewScreenState extends State<VideoPreviewScreen> {
                           _lyrics!.lines[i].text,
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            color: isCurrent
-                                ? scheme.primary
-                                : Colors.white60,
+                            color: isCurrent ? scheme.primary : Colors.white60,
                             fontSize: isCurrent ? 20 : 15,
-                            fontWeight:
-                                isCurrent ? FontWeight.w700 : FontWeight.w400,
+                            fontWeight: isCurrent
+                                ? FontWeight.w700
+                                : FontWeight.w400,
                           ),
                         ),
                       );
@@ -303,25 +328,38 @@ class _VideoPreviewScreenState extends State<VideoPreviewScreen> {
                       return Container(
                         color: Colors.black54,
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 4),
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            VideoProgressIndicator(ctrl,
-                                allowScrubbing: true,
-                                colors: VideoProgressColors(
-                                    playedColor: scheme.primary,
-                                    bufferedColor: Colors.white30,
-                                    backgroundColor: Colors.white12)),
+                            VideoProgressIndicator(
+                              ctrl,
+                              allowScrubbing: true,
+                              colors: VideoProgressColors(
+                                playedColor: scheme.primary,
+                                bufferedColor: Colors.white30,
+                                backgroundColor: Colors.white12,
+                              ),
+                            ),
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Text(_fmt(pos),
-                                    style: const TextStyle(
-                                        color: Colors.white, fontSize: 11)),
-                                Text(_fmt(dur),
-                                    style: const TextStyle(
-                                        color: Colors.white70, fontSize: 11)),
+                                Text(
+                                  _fmt(pos),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                                Text(
+                                  _fmt(dur),
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 11,
+                                  ),
+                                ),
                               ],
                             ),
                           ],

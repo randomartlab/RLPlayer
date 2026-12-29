@@ -1,21 +1,133 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../providers/theme_mode.dart';
+import 'ui_tokens.dart';
 
-/// 全局主题（KikoFlu `theme.dart` 像素级移植，Android 专用）。
-///
-/// - 亮暗各 21 色槽与 UI 规范 §2 逐项一致；
-/// - 全局组件主题（Card 16dp / BottomSheet 20dp / ListTile 12dp / AppBar 居中）见 §2.6；
-/// - 字体：安卓端沿用系统默认（Roboto + 系统 CJK 回退），不指定 fontFamily（UI 规范 §1.6）。
+/// App-specific text roles that are not Material component defaults.
+@immutable
+class AppTypography extends ThemeExtension<AppTypography> {
+  const AppTypography({
+    required this.fileName,
+    required this.currentFileName,
+    required this.fileMetadata,
+    required this.regularFileName,
+    required this.regularCurrentFileName,
+    required this.regularFileMetadata,
+    required this.time,
+    required this.timeSmall,
+  });
+
+  factory AppTypography.fromTextTheme(TextTheme text) {
+    const tabular = [FontFeature.tabularFigures()];
+    return AppTypography(
+      fileName: text.bodyMedium!.copyWith(fontSize: 14, height: 1.3),
+      currentFileName: text.titleSmall!.copyWith(fontSize: 14, height: 1.3),
+      fileMetadata: text.bodySmall!.copyWith(
+        fontSize: 11,
+        height: 1.3,
+        fontFeatures: tabular,
+      ),
+      // The online tree retains its original regular row metrics.
+      regularFileName: text.bodyMedium!.copyWith(fontSize: 14, height: 1.4),
+      regularCurrentFileName: text.titleSmall!.copyWith(
+        fontSize: 14,
+        height: 1.4,
+      ),
+      regularFileMetadata: text.bodySmall!.copyWith(
+        fontSize: 12,
+        height: 1.4,
+        fontFeatures: tabular,
+      ),
+      time: text.bodyMedium!.copyWith(fontFeatures: tabular),
+      timeSmall: text.bodySmall!.copyWith(fontFeatures: tabular),
+    );
+  }
+
+  final TextStyle fileName, currentFileName, fileMetadata;
+  final TextStyle regularFileName, regularCurrentFileName, regularFileMetadata;
+  final TextStyle time, timeSmall;
+
+  static AppTypography of(BuildContext context) {
+    final theme = Theme.of(context);
+    return theme.extension<AppTypography>() ??
+        AppTypography.fromTextTheme(theme.textTheme);
+  }
+
+  @override
+  AppTypography copyWith({
+    TextStyle? fileName,
+    TextStyle? currentFileName,
+    TextStyle? fileMetadata,
+    TextStyle? regularFileName,
+    TextStyle? regularCurrentFileName,
+    TextStyle? regularFileMetadata,
+    TextStyle? time,
+    TextStyle? timeSmall,
+  }) => AppTypography(
+    fileName: fileName ?? this.fileName,
+    currentFileName: currentFileName ?? this.currentFileName,
+    fileMetadata: fileMetadata ?? this.fileMetadata,
+    regularFileName: regularFileName ?? this.regularFileName,
+    regularCurrentFileName:
+        regularCurrentFileName ?? this.regularCurrentFileName,
+    regularFileMetadata: regularFileMetadata ?? this.regularFileMetadata,
+    time: time ?? this.time,
+    timeSmall: timeSmall ?? this.timeSmall,
+  );
+
+  @override
+  AppTypography lerp(covariant AppTypography? other, double t) {
+    if (other == null) return this;
+    return AppTypography(
+      fileName: TextStyle.lerp(fileName, other.fileName, t)!,
+      currentFileName: TextStyle.lerp(
+        currentFileName,
+        other.currentFileName,
+        t,
+      )!,
+      fileMetadata: TextStyle.lerp(fileMetadata, other.fileMetadata, t)!,
+      regularFileName: TextStyle.lerp(
+        regularFileName,
+        other.regularFileName,
+        t,
+      )!,
+      regularCurrentFileName: TextStyle.lerp(
+        regularCurrentFileName,
+        other.regularCurrentFileName,
+        t,
+      )!,
+      regularFileMetadata: TextStyle.lerp(
+        regularFileMetadata,
+        other.regularFileMetadata,
+        t,
+      )!,
+      time: TextStyle.lerp(time, other.time, t)!,
+      timeSmall: TextStyle.lerp(timeSmall, other.timeSmall, t)!,
+    );
+  }
+}
+
+/// Shared Material component themes; keep the platform font and CJK fallback.
 class AppTheme {
   static const _pageTransitionsTheme = PageTransitionsTheme();
 
+  static const _lightSurface = Color(0xFFF7F9FB);
+  static const _lightText = Color(0xFF172A36);
+  static const _darkSurface = Color(0xFF10171C);
+  static const _darkText = Color(0xFFEAF0F5);
+
+  /// [accent] 不为空时按强调色派生整套亮色板（Telegram 风格）；
+  /// 为空时走原路径：dynamic 用系统色，其余用经典预设。
   static ThemeData lightTheme(
     ColorScheme? lightDynamic, [
     ColorSchemeType? themeType,
+    int? accent,
   ]) {
-    final ColorScheme colorScheme = lightDynamic ??
-        getColorScheme(themeType ?? ColorSchemeType.oceanBlue, false);
+    final type = themeType ?? ColorSchemeType.oceanBlue;
+    final ColorScheme colorScheme = accent != null
+        ? buildAccentScheme(accent, Brightness.light)
+        : (lightDynamic ?? getColorScheme(type, false));
 
     return _buildTheme(colorScheme);
   }
@@ -23,56 +135,552 @@ class AppTheme {
   static ThemeData darkTheme(
     ColorScheme? darkDynamic, [
     ColorSchemeType? themeType,
+    int? accent,
   ]) {
-    final ColorScheme colorScheme = darkDynamic ??
-        getColorScheme(themeType ?? ColorSchemeType.oceanBlue, true);
+    final type = themeType ?? ColorSchemeType.oceanBlue;
+    final ColorScheme colorScheme = accent != null
+        ? buildAccentScheme(accent, Brightness.dark)
+        : (darkDynamic ?? getColorScheme(type, true));
 
     return _buildTheme(colorScheme);
   }
 
-  static ThemeData _buildTheme(ColorScheme colorScheme) {
-    return ThemeData(
+  // ========== Telegram 风格：强调色 → 整组亮/暗色板 ==========
+
+  static const Color _tgLightSurface = Color(0xFFFFFFFF);
+  static const Color _tgLightText = Color(0xFF0F1419);
+  static const Color _tgDarkSurface = Color(0xFF212121);
+  static const Color _tgDarkText = Color(0xFFE7E9EA);
+
+  static Color _mix(Color a, Color b, double t) => Color.lerp(a, b, t)!;
+
+  /// 在深墨字与白字里选与底色对比度更高的一个（黄/浅蓝底自动配深字）。
+  static Color _onColor(Color background) {
+    final lum = background.computeLuminance();
+    final withWhite = 1.05 / (lum + 0.05);
+    final withBlack = (lum + 0.05) / 0.05;
+    return withWhite >= withBlack ? const Color(0xFFFFFFFF) : Colors.black;
+  }
+
+  static Color _shiftHue(Color c, double degrees) {
+    final hsl = HSLColor.fromColor(c);
+    return hsl.withHue((hsl.hue + degrees) % 360).toColor();
+  }
+
+  /// 由强调色派生完整 ColorScheme：主色/容器色用 HSL 调明度派生，
+  /// 中性面按 Telegram 风格固定（亮色白底、暗色 #212121 灰底）。
+  static double _contrastRatio(Color a, Color b) {
+    final la = a.computeLuminance(), lb = b.computeLuminance();
+    final hi = la > lb ? la : lb, lo = la > lb ? lb : la;
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
+  /// 把颜色向黑/白逐步调整，直到在 [backgrounds] 上都达到 [minRatio] 对比度。
+  /// 固定色板里的浅黄/亮紫在白底上做图标不足 3:1，这里自动压暗（暗色则提亮）。
+  static Color _readableOnAll(
+    Color color,
+    List<Color> backgrounds,
+    double minRatio,
+  ) {
+    bool ok(Color c) =>
+        backgrounds.every((bg) => _contrastRatio(c, bg) >= minRatio);
+    if (ok(color)) return color;
+    final bgLum = backgrounds.first.computeLuminance();
+    final target = bgLum > 0.4 ? Colors.black : Colors.white;
+    for (var t = 0.05; t <= 1.0; t += 0.05) {
+      final mixed = Color.lerp(color, target, t)!;
+      if (ok(mixed)) return mixed;
+    }
+    return target;
+  }
+
+  static Color _readableOn(Color color, Color background, double minRatio) =>
+      _readableOnAll(color, [background], minRatio);
+
+  /// 由强调色派生完整 ColorScheme：主色/容器色用 HSL 调明度派生，
+  /// 中性面按 Telegram 风格固定（亮色白底、暗色 #212121 灰底）。
+  /// 所有前景色都经过对比度校正：正文/按钮 ≥4.5:1，图标/描边 ≥3:1。
+  static ColorScheme buildAccentScheme(int accentArgb, Brightness brightness) {
+    final dark = brightness == Brightness.dark;
+    final base = dark ? _oceanBlueDark : _oceanBlueLight;
+    final surface = dark ? _tgDarkSurface : _tgLightSurface;
+    final surfaceLow = dark ? const Color(0xFF1E1E1E) : const Color(0xFFF5F6F8);
+    final surfaceHigh = dark ? const Color(0xFF2C2C2C) : const Color(0xFFE7EAEE);
+    final accent = _readableOn(Color(accentArgb), surface, 3.0);
+    final onSurface = dark ? _tgDarkText : _tgLightText;
+    final onSurfaceVariant = _readableOnAll(
+      dark ? const Color(0xFFA9B0B5) : const Color(0xFF5F6368),
+      [surface, surfaceLow, surfaceHigh],
+      4.5,
+    );
+    final tertiaryRaw = _shiftHue(accent, 40);
+    final tertiary = _readableOn(
+      dark ? _mix(tertiaryRaw, Colors.white, 0.45) : tertiaryRaw,
+      surface,
+      3.0,
+    );
+    final secondaryRaw = dark
+        ? _mix(accent, Colors.white, 0.55)
+        : _mix(accent, const Color(0xFF5F6368), 0.35);
+    final secondary = _readableOn(secondaryRaw, surface, 3.0);
+    final error = _readableOn(
+      dark ? const Color(0xFFF2B8B5) : const Color(0xFFBA1A1A),
+      surface,
+      4.5,
+    );
+    Color container(Color c) => dark
+        ? _mix(c, _tgDarkSurface, 0.58)
+        : _mix(c, Colors.white, 0.82);
+    final primaryContainer = container(accent);
+    final secondaryContainer = dark
+        ? _mix(accent, _tgDarkSurface, 0.62)
+        : _mix(accent, Colors.white, 0.88);
+    final tertiaryContainer = dark
+        ? _mix(tertiary, _tgDarkSurface, 0.6)
+        : _mix(tertiary, Colors.white, 0.85);
+    final errorContainer = dark
+        ? const Color(0xFF8C1D18)
+        : const Color(0xFFFFDAD6);
+    final onError = _readableOn(
+      dark ? const Color(0xFF601410) : Colors.white,
+      error,
+      4.5,
+    );
+    final onPrimary = _onColor(accent);
+    final onSecondary = _onColor(secondary);
+    final onTertiary = _onColor(tertiary);
+    final inverseSurface = dark ? _tgDarkText : const Color(0xFF2F3033);
+
+    return base.copyWith(
+      brightness: brightness,
+      primary: accent,
+      onPrimary: _readableOn(onPrimary, accent, 4.5),
+      primaryContainer: primaryContainer,
+      onPrimaryContainer: _readableOn(
+        dark
+            ? _mix(accent, Colors.white, 0.72)
+            : _mix(accent, Colors.black, 0.55),
+        primaryContainer,
+        4.5,
+      ),
+      secondary: secondary,
+      onSecondary: _readableOn(onSecondary, secondary, 4.5),
+      secondaryContainer: secondaryContainer,
+      onSecondaryContainer: _readableOn(
+        dark ? _mix(accent, Colors.white, 0.8) : _mix(accent, Colors.black, 0.55),
+        secondaryContainer,
+        4.5,
+      ),
+      tertiary: tertiary,
+      onTertiary: _readableOn(onTertiary, tertiary, 4.5),
+      tertiaryContainer: tertiaryContainer,
+      onTertiaryContainer: _readableOn(
+        dark
+            ? _mix(tertiary, Colors.white, 0.78)
+            : _mix(tertiary, Colors.black, 0.55),
+        tertiaryContainer,
+        4.5,
+      ),
+      error: error,
+      onError: onError,
+      errorContainer: errorContainer,
+      onErrorContainer: _readableOn(
+        dark ? const Color(0xFFF9DEDC) : const Color(0xFF7A1A14),
+        errorContainer,
+        4.5,
+      ),
+      surface: surface,
+      surfaceDim: dark ? const Color(0xFF1A1A1A) : const Color(0xFFE3E5E8),
+      surfaceBright: dark ? const Color(0xFF373737) : Colors.white,
+      surfaceContainerLowest: dark
+          ? const Color(0xFF1A1A1A)
+          : const Color(0xFFFFFFFF),
+      surfaceContainerLow: surfaceLow,
+      surfaceContainer: dark
+          ? const Color(0xFF181818)
+          : const Color(0xFFEFF1F4),
+      surfaceContainerHigh: surfaceHigh,
+      surfaceContainerHighest: dark
+          ? const Color(0xFF373737)
+          : const Color(0xFFE1E5EA),
+      onSurface: onSurface,
+      onSurfaceVariant: onSurfaceVariant,
+      outline: _readableOn(
+        dark ? const Color(0xFF8B9197) : const Color(0xFF6B7280),
+        surfaceHigh,
+        3.0,
+      ),
+      outlineVariant: dark
+          ? const Color(0xFF3A3F45)
+          : const Color(0xFFE1E4E8),
+      inverseSurface: inverseSurface,
+      onInverseSurface: dark ? const Color(0xFF212121) : const Color(0xFFF1F1F1),
+      inversePrimary: dark
+          ? _mix(accent, Colors.black, 0.4)
+          : _mix(accent, Colors.white, 0.7),
+      shadow: Colors.black,
+      scrim: Colors.black,
+      surfaceTint: accent,
+    );
+  }
+
+  static ThemeData _buildTheme(ColorScheme scheme) {
+    final dark = scheme.brightness == Brightness.dark;
+    final base = ThemeData(
       useMaterial3: true,
-      colorScheme: colorScheme,
+      colorScheme: scheme,
+      brightness: scheme.brightness,
+    );
+    final platform = base.textTheme;
+    final text = platform.copyWith(
+      headlineMedium: platform.headlineMedium!.copyWith(
+        fontSize: 28,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.7,
+        height: 1.2,
+        color: scheme.onSurface,
+      ),
+      headlineSmall: platform.headlineSmall!.copyWith(
+        fontSize: 24,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.5,
+        height: 1.25,
+        color: scheme.onSurface,
+      ),
+      titleLarge: platform.titleLarge!.copyWith(
+        fontSize: 21,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.3,
+        height: 1.35,
+        color: scheme.onSurface,
+      ),
+      titleMedium: platform.titleMedium!.copyWith(
+        fontSize: 16,
+        fontWeight: FontWeight.w600,
+        height: 1.4,
+        color: scheme.onSurface,
+      ),
+      titleSmall: platform.titleSmall!.copyWith(
+        fontSize: 14,
+        fontWeight: FontWeight.w600,
+        height: 1.4,
+        color: scheme.onSurface,
+      ),
+      bodyLarge: platform.bodyLarge!.copyWith(
+        fontSize: 16,
+        height: 1.5,
+        color: scheme.onSurface,
+      ),
+      bodyMedium: platform.bodyMedium!.copyWith(
+        fontSize: 14,
+        height: 1.5,
+        color: scheme.onSurface,
+      ),
+      bodySmall: platform.bodySmall!.copyWith(
+        fontSize: 12,
+        fontWeight: FontWeight.w400,
+        height: 1.5,
+        color: scheme.onSurfaceVariant,
+      ),
+      labelLarge: platform.labelLarge!.copyWith(
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        height: 1.2,
+        color: scheme.onSurface,
+      ),
+      labelMedium: platform.labelMedium!.copyWith(
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+        color: scheme.onSurfaceVariant,
+      ),
+      labelSmall: platform.labelSmall!.copyWith(
+        fontSize: 11,
+        fontWeight: FontWeight.w500,
+        color: scheme.onSurfaceVariant,
+      ),
+    );
+    const listShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.all(Radius.circular(UiRadii.list)),
+    );
+    const tagShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.all(Radius.circular(UiRadii.tag)),
+    );
+    const pillShape = StadiumBorder();
+    const inputBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.all(Radius.circular(UiRadii.control)),
+    );
+    const controlSize = Size.square(UiControlSize.standard);
+    return base.copyWith(
+      textTheme: text,
+      extensions: [AppTypography.fromTextTheme(text)],
+      scaffoldBackgroundColor: scheme.surface,
       pageTransitionsTheme: _pageTransitionsTheme,
       appBarTheme: AppBarTheme(
-        centerTitle: true,
+        centerTitle: false,
+        titleSpacing: UiSpacing.large,
+        toolbarHeight: 64,
+        titleTextStyle: text.headlineSmall,
         elevation: 0,
-        scrolledUnderElevation: 1,
-        backgroundColor: colorScheme.surface,
-        foregroundColor: colorScheme.onSurface,
+        scrolledUnderElevation: 0,
+        backgroundColor: scheme.surface,
+        foregroundColor: scheme.onSurface,
+        systemOverlayStyle: dark
+            ? SystemUiOverlayStyle.light
+            : SystemUiOverlayStyle.dark,
       ),
-      cardTheme: const CardThemeData(
-        elevation: 2,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(16)),
+      cardTheme: CardThemeData(
+        elevation: 0,
+        color: scheme.surfaceContainerLow,
+        margin: EdgeInsets.zero,
+        shape: listShape,
+      ),
+      dividerTheme: DividerThemeData(
+        color: scheme.outlineVariant,
+        thickness: 1,
+        space: 1,
+      ),
+      iconTheme: IconThemeData(size: 22, color: scheme.onSurfaceVariant),
+      iconButtonTheme: IconButtonThemeData(
+        style: IconButton.styleFrom(
+          minimumSize: controlSize,
+          iconSize: 22,
+          foregroundColor: scheme.onSurfaceVariant,
+          shape: listShape,
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          minimumSize: controlSize,
+          shape: pillShape,
+          padding: const EdgeInsets.symmetric(
+            horizontal: UiSpacing.large,
+            vertical: UiSpacing.medium,
+          ),
+          textStyle: text.labelLarge,
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          minimumSize: controlSize,
+          shape: pillShape,
+          textStyle: text.labelLarge,
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          minimumSize: controlSize,
+          shape: pillShape,
+          textStyle: text.labelLarge,
+        ),
+      ),
+      chipTheme: ChipThemeData(
+        side: BorderSide.none,
+        shape: tagShape,
+        backgroundColor: scheme.surfaceContainerLow,
+        selectedColor: scheme.primaryContainer,
+        disabledColor: scheme.surfaceContainerLow,
+        labelStyle: text.labelMedium?.copyWith(
+          color: WidgetStateColor.resolveWith(
+            (states) => states.contains(WidgetState.selected)
+                ? scheme.onPrimaryContainer
+                : scheme.onSurfaceVariant,
+          ),
+        ),
+        showCheckmark: false,
+        padding: const EdgeInsets.symmetric(
+          horizontal: UiSpacing.small,
+          vertical: UiSpacing.xSmall,
+        ),
+        labelPadding: const EdgeInsets.symmetric(horizontal: UiSpacing.xSmall),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: scheme.surfaceContainerLow,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: UiSpacing.large,
+          vertical: UiSpacing.large,
+        ),
+        hintStyle: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+        border: inputBorder,
+        enabledBorder: inputBorder.copyWith(
+          borderSide: BorderSide(color: scheme.outline),
+        ),
+        focusedBorder: inputBorder.copyWith(
+          borderSide: BorderSide(color: scheme.primary, width: 2),
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: colorScheme.surface,
-        indicatorColor: colorScheme.primaryContainer,
-        labelTextStyle: WidgetStateProperty.all(
-          TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
-            color: colorScheme.onSurface,
+        backgroundColor: scheme.surfaceContainerLowest,
+        elevation: 0,
+        indicatorColor: scheme.primaryContainer,
+        indicatorShape: pillShape,
+        iconTheme: WidgetStateProperty.resolveWith(
+          (states) => IconThemeData(
+            size: 23,
+            color: states.contains(WidgetState.selected)
+                ? scheme.onPrimaryContainer
+                : scheme.onSurfaceVariant,
+          ),
+        ),
+        labelTextStyle: WidgetStateProperty.resolveWith(
+          (states) => text.labelSmall!.copyWith(
+            fontWeight: states.contains(WidgetState.selected)
+                ? FontWeight.w700
+                : FontWeight.w500,
+            color: states.contains(WidgetState.selected)
+                ? scheme.primary
+                : scheme.onSurfaceVariant,
           ),
         ),
       ),
-      bottomSheetTheme: const BottomSheetThemeData(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      navigationRailTheme: NavigationRailThemeData(
+        backgroundColor: scheme.surfaceContainerLowest,
+        indicatorColor: scheme.primaryContainer,
+      ),
+      tabBarTheme: TabBarThemeData(
+        labelColor: scheme.primary,
+        unselectedLabelColor: scheme.onSurfaceVariant,
+        labelStyle: text.titleSmall,
+        unselectedLabelStyle: text.titleSmall?.copyWith(
+          fontWeight: FontWeight.w400,
+        ),
+        indicatorSize: TabBarIndicatorSize.label,
+        dividerColor: Colors.transparent,
+        indicator: UnderlineTabIndicator(
+          borderSide: BorderSide(color: scheme.primary, width: 3),
+          borderRadius: BorderRadius.circular(3),
+        ),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          side: const WidgetStatePropertyAll(BorderSide.none),
+          shape: const WidgetStatePropertyAll(pillShape),
+          backgroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected)
+                ? scheme.primaryContainer
+                : scheme.surfaceContainerLow,
+          ),
+          foregroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected)
+                ? scheme.onPrimaryContainer
+                : scheme.onSurfaceVariant,
+          ),
+          textStyle: WidgetStatePropertyAll(text.labelLarge),
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(
+              horizontal: UiSpacing.large,
+              vertical: UiSpacing.medium,
+            ),
+          ),
+        ),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: scheme.surfaceContainerHigh,
+        surfaceTintColor: Colors.transparent,
+        showDragHandle: true,
+        modalBarrierColor: scheme.scrim.withValues(alpha: 0.4),
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(UiRadii.sheetTop),
+          ),
         ),
       ),
       listTileTheme: ListTileThemeData(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: UiSpacing.large,
+          vertical: UiSpacing.xSmall,
+        ),
+        iconColor: scheme.onSurfaceVariant,
+        titleTextStyle: text.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
+        subtitleTextStyle: text.bodySmall,
+        shape: listShape,
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: scheme.surfaceContainerHigh,
+        surfaceTintColor: Colors.transparent,
+        shape: listShape,
+        textStyle: text.bodyMedium,
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: scheme.surfaceContainerHigh,
+        surfaceTintColor: Colors.transparent,
+        titleTextStyle: text.titleLarge,
+        contentTextStyle: text.bodyMedium,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(UiRadii.sheetTop)),
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        shape: listShape,
+        backgroundColor: scheme.inverseSurface,
+        contentTextStyle: text.bodyMedium?.copyWith(
+          color: scheme.onInverseSurface,
+        ),
+      ),
+      sliderTheme: SliderThemeData(
+        trackHeight: 3,
+        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
+        overlayShape: const RoundSliderOverlayShape(overlayRadius: 18),
+        activeTrackColor: scheme.primary,
+        inactiveTrackColor: scheme.outlineVariant,
+        thumbColor: scheme.primary,
       ),
     );
   }
 
   /// 根据主题类型获取对应的颜色方案；动态取色传入 dynamic scheme，
   /// 由调用方（main.dart 的 dynamic_color）解析，此处给出海洋蓝后备。
-  static ColorScheme getColorScheme(ColorSchemeType type, bool isDark) {
+  static ColorScheme getColorScheme(
+    ColorSchemeType type,
+    bool isDark, {
+    int? customAccent,
+  }) {
+    if (type.usesAccentPalette) {
+      final accent =
+          customAccent ?? type.presetAccent ?? defaultAccentColor;
+      return buildAccentScheme(
+        accent,
+        isDark ? Brightness.dark : Brightness.light,
+      );
+    }
+    return _withPresetNeutrals(_preset(type, isDark));
+  }
+
+  // The shared neutrals belong to presets only; never send a system scheme here.
+  static ColorScheme _withPresetNeutrals(ColorScheme preset) {
+    final isDark = preset.brightness == Brightness.dark;
+    return preset.copyWith(
+      surface: isDark ? _darkSurface : _lightSurface,
+      surfaceDim: isDark ? const Color(0xFF0D1318) : const Color(0xFFE2E8ED),
+      surfaceBright: isDark ? const Color(0xFF303B43) : Colors.white,
+      surfaceContainerLowest: isDark ? const Color(0xFF0B1115) : Colors.white,
+      surfaceContainerLow: isDark
+          ? const Color(0xFF172127)
+          : const Color(0xFFF0F4F7),
+      surfaceContainer: isDark
+          ? const Color(0xFF1D282F)
+          : const Color(0xFFEBF0F4),
+      surfaceContainerHigh: isDark
+          ? const Color(0xFF253139)
+          : const Color(0xFFE5ECF1),
+      surfaceContainerHighest: isDark
+          ? const Color(0xFF303C45)
+          : const Color(0xFFDCE5EC),
+      onSurface: isDark ? _darkText : _lightText,
+      onSurfaceVariant: isDark
+          ? const Color(0xFFAAB9C4)
+          : const Color(0xFF596B79),
+      outline: isDark ? const Color(0xFF8396A3) : const Color(0xFF647886),
+      outlineVariant: isDark
+          ? const Color(0xFF364650)
+          : const Color(0xFFDDE5EB),
+      inverseSurface: isDark ? _lightText : _darkText,
+      onInverseSurface: isDark ? _darkText : _lightText,
+    );
+  }
+
+  static ColorScheme _preset(ColorSchemeType type, bool isDark) {
     switch (type) {
       case ColorSchemeType.oceanBlue:
         return isDark ? _oceanBlueDark : _oceanBlueLight;
@@ -96,6 +704,19 @@ class AppTheme {
         return isDark ? _deepSpaceDark : _deepSpaceLight;
       case ColorSchemeType.dynamic:
         return isDark ? _oceanBlueDark : _oceanBlueLight; // 动态主题的后备方案
+      case ColorSchemeType.tgBlue:
+      case ColorSchemeType.tgPurple:
+      case ColorSchemeType.tgGreen:
+      case ColorSchemeType.tgOrange:
+      case ColorSchemeType.tgRed:
+      case ColorSchemeType.tgPink:
+      case ColorSchemeType.tgTeal:
+      case ColorSchemeType.tgAmber:
+      case ColorSchemeType.tgIndigo:
+      case ColorSchemeType.tgDeepPurple:
+      case ColorSchemeType.custom:
+        // 走 getColorScheme 的强调色派生分支，不会到这里。
+        return isDark ? _oceanBlueDark : _oceanBlueLight;
     }
   }
 
@@ -335,7 +956,6 @@ class AppTheme {
   );
 }
 
-
 // ---- 2026-09-02 新增五款主题 ----
 const _inkBlackLight = ColorScheme(
   brightness: Brightness.light,
@@ -344,11 +964,11 @@ const _inkBlackLight = ColorScheme(
   primaryContainer: Color(0xFFE2E2EA),
   onPrimaryContainer: Color(0xFF16161C),
   secondary: Color(0xFF8E8577),
-  onSecondary: Color(0xFFFFFFFF),
+  onSecondary: Color(0xFF16161C),
   secondaryContainer: Color(0xFFE0DAC9),
   onSecondaryContainer: Color(0xFF2A2620),
   tertiary: Color(0xFFB08A5A),
-  onTertiary: Color(0xFFFFFFFF),
+  onTertiary: Color(0xFF16161C),
   tertiaryContainer: Color(0xFFFFDCBA),
   onTertiaryContainer: Color(0xFF291800),
   error: Color(0xFFBA1A1A),
@@ -558,7 +1178,7 @@ const _deepSpaceLight = ColorScheme(
   surface: Color(0xFFFCF8FF),
   onSurface: Color(0xFF1C1B22),
   surfaceContainerHighest: Color(0xFFE6E1EC),
-  onSurfaceVariant: Color(0xFF48464) ,
+  onSurfaceVariant: Color(0xFF48464F),
   outline: Color(0xFF78767F),
 );
 

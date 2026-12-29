@@ -46,9 +46,10 @@ Lyrics? parseSubtitle(String content, {String? filePath}) {
       RegExp(r'\d{2}:\d{2}:\d{2}[.,]\d{3}\s*-->').hasMatch(trimmed)) {
     return parseVttOrSrt(content);
   }
-  if (RegExp(r'^\d{1,2}:\d{2}:\d{2}\.\d{3},\d{1,2}:\d{2}:\d{2}\.\d{3}',
-          multiLine: true)
-      .hasMatch(trimmed)) {
+  if (RegExp(
+    r'^\d{1,2}:\d{2}:\d{2}\.\d{3},\d{1,2}:\d{2}:\d{2}\.\d{3}',
+    multiLine: true,
+  ).hasMatch(trimmed)) {
     return parseSbv(content);
   }
   // 3) 最后按 LRC 试（[mm:ss.xx] 时间戳）。
@@ -57,6 +58,9 @@ Lyrics? parseSubtitle(String content, {String? filePath}) {
 
 String _extensionOf(String? path) {
   if (path == null) return '';
+  if (path.startsWith('http://') || path.startsWith('https://')) {
+    path = Uri.tryParse(path)?.path ?? path;
+  }
   final dot = path.lastIndexOf('.');
   if (dot < 0 || dot == path.length - 1) return '';
   return path.substring(dot).toLowerCase();
@@ -69,8 +73,14 @@ Lyrics? parseAss(String content) {
   final lines = content.replaceAll('\r\n', '\n').split('\n');
   var inEvents = false;
   var formatFields = <String>[
-    'Layer', 'Style', 'Name', 'MarginL', 'MarginR', 'MarginV',
-    'Effect', 'Text'
+    'Layer',
+    'Style',
+    'Name',
+    'MarginL',
+    'MarginR',
+    'MarginV',
+    'Effect',
+    'Text',
   ]; // ASS 默认顺序（V4+ 不含 Start/End，需要显式 Format 行才可靠）
   var startIndex = -1;
   var endIndex = -1;
@@ -116,8 +126,12 @@ Lyrics? parseAss(String content) {
         : parts.sublist(textIdx).join(',');
     final text = cleanAssText(rawText);
     if (startMs != null && text.isNotEmpty) {
-      out.add(LyricLine(
-          timestamp: Duration(milliseconds: startMs), text: text));
+      out.add(
+        LyricLine(
+          timestamp: Duration(milliseconds: startMs),
+          text: text,
+        ),
+      );
     }
   }
 
@@ -129,17 +143,17 @@ Lyrics? parseAss(String content) {
 /// ASS 时间：`h:mm:ss.cs`（百分秒），也容忍 `h:mm:ss:cs` 与 `mm:ss.cs`。
 int? parseAssTime(String value) {
   final match = RegExp(
-          r'^(\d{1,2}):(\d{1,2}):(\d{1,2})(?:[.:](\d{1,3}))?$')
-      .firstMatch(value);
+    r'^(\d{1,2}):(\d{1,2}):(\d{1,2})(?:[.:](\d{1,3}))?$',
+  ).firstMatch(value);
   if (match == null) return null;
   final h = int.parse(match.group(1)!);
   final m = int.parse(match.group(2)!);
   final s = int.parse(match.group(3)!);
   final fracRaw = match.group(4) ?? '0';
   // 百分秒 → 毫秒（'50' → 500ms）。
-  final cs = int.parse(fracRaw.length <= 2
-      ? fracRaw.padLeft(2, '0')
-      : fracRaw.substring(0, 2));
+  final cs = int.parse(
+    fracRaw.length <= 2 ? fracRaw.padLeft(2, '0') : fracRaw.substring(0, 2),
+  );
   return ((h * 3600) + (m * 60) + s) * 1000 + cs * 10;
 }
 
@@ -154,16 +168,20 @@ String cleanAssText(String input) => input
 Lyrics? parseSbv(String content) {
   final lines = content.replaceAll('\r\n', '\n').split('\n');
   final timeRegex = RegExp(
-      r'^(\d{1,2}):(\d{2}):(\d{2})\.(\d{3})\s*,\s*(\d{1,2}):(\d{2}):(\d{2})\.(\d{3})');
+    r'^(\d{1,2}):(\d{2}):(\d{2})\.(\d{3})\s*,\s*(\d{1,2}):(\d{2}):(\d{2})\.(\d{3})',
+  );
   final out = <LyricLine>[];
 
   int? pendingStart;
   final pendingText = <String>[];
   void flush() {
     if (pendingStart != null && pendingText.join(' ').trim().isNotEmpty) {
-      out.add(LyricLine(
+      out.add(
+        LyricLine(
           timestamp: Duration(milliseconds: pendingStart!),
-          text: pendingText.join(' ').trim()));
+          text: pendingText.join(' ').trim(),
+        ),
+      );
     }
     pendingStart = null;
     pendingText.clear();
@@ -181,8 +199,8 @@ Lyrics? parseSbv(String content) {
       final h = int.parse(match.group(1)!);
       final m = int.parse(match.group(2)!);
       final s = int.parse(match.group(3)!);
-      pendingStart = ((h * 3600) + (m * 60) + s) * 1000 +
-          int.parse(match.group(4)!);
+      pendingStart =
+          ((h * 3600) + (m * 60) + s) * 1000 + int.parse(match.group(4)!);
     } else if (pendingStart != null) {
       pendingText.add(line);
     }
@@ -200,8 +218,10 @@ Lyrics? parseSbv(String content) {
 Lyrics? parseTtml(String content) {
   final out = <LyricLine>[];
   final cueRegex = RegExp(
-      r'<(p|span)\b[^>]*\bbegin\s*=\s*"([^"]+)"[^>]*>(.*?)</\1>',
-      dotAll: true, caseSensitive: false);
+    r'<(p|span)\b[^>]*\bbegin\s*=\s*"([^"]+)"[^>]*>(.*?)</\1>',
+    dotAll: true,
+    caseSensitive: false,
+  );
   for (final match in cueRegex.allMatches(content)) {
     final startMs = parseTtmlTime(match.group(2));
     final text = match
@@ -210,8 +230,12 @@ Lyrics? parseTtml(String content) {
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
     if (startMs != null && text.isNotEmpty) {
-      out.add(LyricLine(
-          timestamp: Duration(milliseconds: startMs), text: text));
+      out.add(
+        LyricLine(
+          timestamp: Duration(milliseconds: startMs),
+          text: text,
+        ),
+      );
     }
   }
   if (out.isEmpty) return null;
@@ -223,13 +247,16 @@ Lyrics? parseTtml(String content) {
 int? parseTtmlTime(String? value) {
   final v = value?.trim() ?? '';
   if (v.isEmpty) return null;
-  final clock = RegExp(r'^(\d{1,3}):(\d{1,2}):(\d{1,2})(?:[.](\d{1,3}))?$')
-      .firstMatch(v);
+  final clock = RegExp(
+    r'^(\d{1,3}):(\d{1,2}):(\d{1,2})(?:[.](\d{1,3}))?$',
+  ).firstMatch(v);
   if (clock != null) {
     final h = int.parse(clock.group(1)!);
     final m = int.parse(clock.group(2)!);
     final s = int.parse(clock.group(3)!);
-    final ms = int.parse((clock.group(4) ?? '0').padRight(3, '0').substring(0, 3));
+    final ms = int.parse(
+      (clock.group(4) ?? '0').padRight(3, '0').substring(0, 3),
+    );
     return ((h * 3600) + (m * 60) + s) * 1000 + ms;
   }
   final offset = RegExp(r'^([\d.]+)(s|ms|h|m)$').firstMatch(v);

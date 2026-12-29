@@ -1,0 +1,150 @@
+{
+  "description": "016 逐 run 原始事件（verbatim），包装层仅添加 run 标识",
+  "totalRecords": 36,
+  "runs": [
+    {
+      "run": "baseline-100-r1",
+      "lines": "100",
+      "slot": "baseline",
+      "round": "r1",
+      "records": 2,
+      "source": "baseline-100-016-r1.jsonl"
+    },
+    {
+      "run": "baseline-100-r2",
+      "lines": "100",
+      "slot": "baseline",
+      "round": "r2",
+      "records": 2,
+      "source": "baseline-100-016-r2.jsonl"
+    },
+    {
+      "run": "baseline-100-r3",
+      "lines": "100",
+      "slot": "baseline",
+      "round": "r3",
+      "records": 2,
+      "source": "baseline-100-016-r3.jsonl"
+    },
+    {
+      "run": "baseline-1000-r1",
+      "lines": "1000",
+      "slot": "baseline",
+      "round": "r1",
+      "records": 2,
+      "source": "baseline-1000-016-r1.jsonl"
+    },
+    {
+      "run": "baseline-1000-r2",
+      "lines": "1000",
+      "slot": "baseline",
+      "round": "r2",
+      "records": 2,
+      "source": "baseline-1000-016-r2.jsonl"
+    },
+    {
+      "run": "baseline-1000-r3",
+      "lines": "1000",
+      "slot": "baseline",
+      "round": "r3",
+      "records": 2,
+      "source": "baseline-1000-016-r3.jsonl"
+    },
+    {
+      "run": "baseline-5000-r1",
+      "lines": "5000",
+      "slot": "baseline",
+      "round": "r1",
+      "records": 2,
+      "source": "baseline-5000-016-r1.jsonl"
+    },
+    {
+      "run": "baseline-5000-r2",
+      "lines": "5000",
+      "slot": "baseline",
+      "round": "r2",
+      "records": 2,
+      "source": "baseline-5000-016-r2.jsonl"
+    },
+    {
+      "run": "baseline-5000-r3",
+      "lines": "5000",
+      "slot": "baseline",
+      "round": "r3",
+      "records": 2,
+      "source": "baseline-5000-016-r3.jsonl"
+    },
+    {
+      "run": "candidate-100-r1",
+      "lines": "100",
+      "slot": "candidate",
+      "round": "r1",
+      "records": 2,
+      "source": "candidate-100-016-r1.jsonl"
+    },
+    {
+      "run": "candidate-100-r2",
+      "lines": "100",
+      "slot": "candidate",
+      "round": "r2",
+      "records": 2,
+      "source": "candidate-100-016-r2.jsonl"
+    },
+    {
+      "run": "candidate-100-r3",
+      "lines": "100",
+      "slot": "candidate",
+      "round": "r3",
+      "records": 2,
+      "source": "candidate-100-016-r3.jsonl"
+    },
+    {
+      "run": "candidate-1000-r1",
+      "lines": "1000",
+      "slot": "candidate",
+      "round": "r1",
+      "records": 2,
+      "source": "candidate-1000-016-r1.jsonl"
+    },
+    {
+      "run": "candidate-1000-r2",
+      "lines": "1000",
+      "slot": "candidate",
+      "round": "r2",
+      "records": 2,
+      "source": "candidate-1000-016-r2.jsonl"
+    },
+    {
+      "run": "candidate-1000-r3",
+      "lines": "1000",
+      "slot": "candidate",
+      "round": "r3",
+      "records": 2,
+      "source": "candidate-1000-016-r3.jsonl"
+    },
+    {
+      "run": "candidate-5000-r1",
+      "lines": "5000",
+      "slot": "candidate",
+      "round": "r1",
+      "records": 2,
+      "source": "candidate-5000-016-r1.jsonl"
+    },
+    {
+      "run": "candidate-5000-r2",
+      "lines": "5000",
+      "slot": "candidate",
+      "round": "r2",
+      "records": 2,
+      "source": "candidate-5000-016-r2.jsonl"
+    },
+    {
+      "run": "candidate-5000-r3",
+      "lines": "5000",
+      "slot": "candidate",
+      "round": "r3",
+      "records": 2,
+      "source": "candidate-5000-016-r3.jsonl"
+    }
+  ]
+}

@@ -13,8 +13,8 @@ import '../models/search_query.dart';
 import '../providers/library_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../utils/ui_tokens.dart';
-import 'online_work_detail_screen.dart';
-import 'work_detail_screen.dart';
+import 'online_works_screen.dart';
+import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 
 class OnlineSearchSection extends StatefulWidget {
   const OnlineSearchSection({
@@ -64,7 +64,9 @@ class _OnlineSearchSectionState extends State<OnlineSearchSection> {
 
   /// 标签/声优/社团 → 选择器模式（全表点选，kikoflu 同款交互）。
   bool get _isPickerMode =>
-      widget.conditionType == 2 || widget.conditionType == 3 || widget.conditionType == 4;
+      widget.conditionType == 2 ||
+      widget.conditionType == 3 ||
+      widget.conditionType == 4;
 
   List<Map<String, dynamic>> _pickerItems = const [];
   bool _pickerLoading = false;
@@ -102,8 +104,7 @@ class _OnlineSearchSectionState extends State<OnlineSearchSection> {
       final mirror = context.read<MirrorProvider>();
       final q = widget.query;
       List<OnlineWork> works;
-      if (widget.conditionType == 1 &&
-          RegExp(r'^\d{5,8}$').hasMatch(q)) {
+      if (widget.conditionType == 1 && RegExp(r'^\d{5,8}$').hasMatch(q)) {
         // 纯数字 → RJ 号搜索。
         works = await mirror.api.searchWorks('RJ$q', pageSize: 40);
       } else {
@@ -134,16 +135,21 @@ class _OnlineSearchSectionState extends State<OnlineSearchSection> {
       List<OnlineWork> works;
       switch (widget.conditionType) {
         case 2: // 标签：标签名作关键词。
-          works = await mirror.api
-              .searchWorks(item['name'] as String, pageSize: 40);
+          works = await mirror.api.searchWorks(
+            item['name'] as String,
+            pageSize: 40,
+          );
         case 3: // 社团：id 检索。
           works = await mirror.api.getCircleWorksPage(
-              item['id'] as int, 1,
-              pageSize: 40);
+            item['id'] as int,
+            1,
+            pageSize: 40,
+          );
         default: // 声优：id 检索。
           works = await mirror.api.getVaWorks(
-              item['id'] as String,
-              pageSize: 40);
+            item['id'] as String,
+            pageSize: 40,
+          );
       }
       if (!mounted) return;
       setState(() {
@@ -173,10 +179,12 @@ class _OnlineSearchSectionState extends State<OnlineSearchSection> {
       return const Center(child: CircularProgressIndicator());
     }
     if (_error != null) {
-      return Center(child: Padding(
-        padding: const EdgeInsets.all(UiSpacing.large),
-        child: Text('加载失败：$_error', style: TextStyle(color: scheme.error)),
-      ));
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(UiSpacing.large),
+          child: Text('加载失败：$_error', style: TextStyle(color: scheme.error)),
+        ),
+      );
     }
 
     // 选择器模式：全部标签/声优/社团列表（输入动态过滤 + 按作品数排序）。
@@ -185,9 +193,12 @@ class _OnlineSearchSectionState extends State<OnlineSearchSection> {
       final filtered = q.isEmpty
           ? _pickerItems
           : _pickerItems
-              .where((item) =>
-                  ((item['name'] as String?) ?? '').toLowerCase().contains(q))
-              .toList();
+                .where(
+                  (item) => ((item['name'] as String?) ?? '')
+                      .toLowerCase()
+                      .contains(q),
+                )
+                .toList();
       return ListView.builder(
         padding: const EdgeInsets.symmetric(vertical: UiSpacing.small),
         itemCount: filtered.length,
@@ -198,8 +209,10 @@ class _OnlineSearchSectionState extends State<OnlineSearchSection> {
           return ListTile(
             dense: true,
             title: Text(name, maxLines: 1),
-            trailing: Text('$count',
-                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13)),
+            trailing: Text(
+              '$count',
+              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
+            ),
             onTap: () => _pickAndSearch(item),
           );
         },
@@ -211,8 +224,10 @@ class _OnlineSearchSectionState extends State<OnlineSearchSection> {
     }
     if (_results.isEmpty) {
       return Center(
-        child: Text(widget.query.isEmpty ? '输入关键词搜索全网' : '未搜到作品',
-            style: TextStyle(color: scheme.onSurfaceVariant)),
+        child: Text(
+          widget.query.isEmpty ? '输入关键词搜索全网' : '未搜到作品',
+          style: TextStyle(color: scheme.onSurfaceVariant),
+        ),
       );
     }
 
@@ -228,88 +243,12 @@ class _OnlineSearchSectionState extends State<OnlineSearchSection> {
 /// 在线搜索结果行（封面 + 标题 + 元信息 + 本地徽章）。
 class _OnlineResultTile extends StatelessWidget {
   const _OnlineResultTile({required this.work, required this.localRjs});
-
   final OnlineWork work;
   final Set<String> localRjs;
-
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final mirror = context.read<MirrorProvider>();
-    final rjCode = 'RJ${work.id}'.toUpperCase();
-    final hasLocal = localRjs.contains(rjCode);
-
-    return ListTile(
-      contentPadding:
-          const EdgeInsets.symmetric(horizontal: UiSpacing.medium),
-      leading: AspectRatio(
-        aspectRatio: 1,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(UiRadii.control),
-          child: Image.network(
-            mirror.api.coverUrl(work.id),
-            fit: BoxFit.cover,
-            errorBuilder: (_, _, _) => Container(
-                color: scheme.surfaceContainerHighest,
-                child: Icon(Icons.album, color: scheme.onSurfaceVariant)),
-          ),
-        ),
-      ),
-      title: Row(
-        children: [
-          if (hasLocal) ...[
-            Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-              decoration: BoxDecoration(
-                color: scheme.primaryContainer,
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Text('本地',
-                  style: TextStyle(
-                      fontSize: 10,
-                      color: scheme.onPrimaryContainer,
-                      fontWeight: FontWeight.w600)),
-            ),
-            const SizedBox(width: UiSpacing.xSmall),
-          ],
-          Expanded(
-            child: Text(work.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                    fontSize: 14, fontWeight: FontWeight.w500)),
-          ),
-        ],
-      ),
-      subtitle: Text(
-        [
-          if (work.circleName != null) work.circleName!,
-          if (work.release != null)
-            '${work.release!.year}-${work.release!.month.toString().padLeft(2, '0')}',
-          if (work.dlCount != null) '${work.dlCount} 销量',
-        ].join(' · '),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-      ),
-      onTap: () {
-        // 本地已有 → 进本地详情；否则在线详情。
-        if (hasLocal) {
-          final library = context.read<LibraryProvider>();
-          final local = library.works
-              .firstWhere((w) => w.rjCode?.toUpperCase() == rjCode);
-          Navigator.of(context).push(MaterialPageRoute<void>(
-              builder: (_) => WorkDetailScreen(work: local)));
-        } else {
-          Navigator.of(context).push(MaterialPageRoute<void>(
-              builder: (_) => OnlineWorkDetailScreen(work: work)));
-        }
-      },
-    );
-  }
+  Widget build(BuildContext context) =>
+      OnlineWorkBrowserCard(work: work, mode: CardMode.list);
 }
-
 
 /// 全网组合检索（2026-09-03 M2）：多 include 条件。
 ///
@@ -325,12 +264,14 @@ class OnlineCombineSearch extends StatefulWidget {
     required this.excludes,
     required this.combine,
     this.advanced = const SearchAdvanced(),
+    this.grid = true,
   });
 
   final List<SearchCondition> includes;
   final List<SearchCondition> excludes;
   final SearchCombine combine;
   final SearchAdvanced advanced;
+  final bool grid;
 
   @override
   State<OnlineCombineSearch> createState() => _OnlineCombineSearchState();
@@ -342,7 +283,7 @@ class _OnlineCombineSearchState extends State<OnlineCombineSearch> {
   String? _error;
 
   /// 每个 include 条件一个分页游标（OR 轮转 / AND 主源驱动）。
-  late List<_SourceCursor> _sources;
+  List<_SourceCursor> _sources = [];
   bool _exhausted = false;
 
   bool get _isAnd => widget.combine == SearchCombine.and;
@@ -389,17 +330,17 @@ class _OnlineCombineSearchState extends State<OnlineCombineSearch> {
     List<OnlineWork> page;
     try {
       if (src.circleId != null) {
-        page = await api.getCircleWorksPage(src.circleId!, next,
-            pageSize: 20);
+        page = await api.getCircleWorksPage(src.circleId!, next, pageSize: 20);
       } else if (src.vaId != null) {
         page = await api.getVaWorks(src.vaId!, page: next, pageSize: 20);
       } else {
-        page = await api.searchWorks(src.cond.value,
-            page: next, pageSize: 20);
+        page = await api.searchWorks(src.cond.value, page: next, pageSize: 20);
       }
-    } catch (_) {
+    } catch (e) {
+      if (mounted) _error = '请求失败，请重试';
       return false;
     }
+    if (!mounted) return false;
     src.page = next;
     src.hasMore = page.length >= 20;
 
@@ -431,6 +372,7 @@ class _OnlineCombineSearchState extends State<OnlineCombineSearch> {
   final List<OnlineWork> _pending = [];
 
   Future<void> _run() async {
+    _error = null;
     _seen.clear();
     _pending.clear();
     _results = const [];
@@ -439,6 +381,7 @@ class _OnlineCombineSearchState extends State<OnlineCombineSearch> {
     final inc = widget.includes;
     for (final c in inc) {
       final src = await _resolveSource(c);
+      if (!mounted) return;
       _sources.add(src);
     }
     if (_sources.isEmpty) return;
@@ -459,16 +402,18 @@ class _OnlineCombineSearchState extends State<OnlineCombineSearch> {
           _ => await api.getAllVas(),
         };
         final hit = tables
-            .where((m) =>
-                ((m['name'] as String?) ?? '').toLowerCase() ==
-                c.value.toLowerCase())
+            .where(
+              (m) =>
+                  ((m['name'] as String?) ?? '').toLowerCase() ==
+                  c.value.toLowerCase(),
+            )
             .toList();
         if (hit.isNotEmpty) {
           if (c.type == SearchConditionType.circle) {
             return _SourceCursor(cond: c, circleId: hit.first['id'] as int);
           }
           if (c.type == SearchConditionType.va) {
-            return _SourceCursor(cond: c, vaId: hit.first['id'] as String);
+            return _SourceCursor(cond: c, vaId: '${hit.first['id']}');
           }
           // tag：无专用 tag-works API，回退 search 名字。
         }
@@ -527,65 +472,70 @@ class _OnlineCombineSearchState extends State<OnlineCombineSearch> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final library = context.watch<LibraryProvider>();
-    final localRjs = library.works
-        .map((w) => w.rjCode?.toUpperCase())
-        .whereType<String>()
-        .toSet();
 
     if (_error != null) {
       return Center(
-          child: Padding(
-              padding: const EdgeInsets.all(UiSpacing.large),
-              child: Text('加载失败：$_error',
-                  style: TextStyle(color: scheme.error))));
+        child: Padding(
+          padding: const EdgeInsets.all(UiSpacing.large),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('加载失败：$_error', style: TextStyle(color: scheme.error)),
+              TextButton(onPressed: _run, child: const Text('重试')),
+            ],
+          ),
+        ),
+      );
     }
     if (_results.isEmpty && _loading) {
       return const Center(child: CircularProgressIndicator());
     }
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: UiSpacing.medium),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text('在线结果 ${_results.length}'
-                    '${_loading ? '（加载中…）' : _hasMoreNow ? '（继续下滑加载）' : ''}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        fontSize: 11, color: scheme.onSurfaceVariant)),
+    Widget footer() => _LoadMoreFooter(
+      loading: _loading,
+      hasMore: _hasMoreNow,
+      onLoad: _loadRound,
+    );
+    Widget card(BuildContext context, int index) => OnlineWorkBrowserCard(
+      work: _results[index],
+      mode: widget.grid ? CardMode.medium : CardMode.list,
+    );
+    return NotificationListener<ScrollNotification>(
+      onNotification: (n) {
+        if (n.metrics.extentAfter < 350 && _hasMoreNow) _loadRound();
+        return false;
+      },
+      child: CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: Text(
+                '在线结果 ${_results.length}',
+                style: Theme.of(context).textTheme.bodySmall,
               ),
-            ],
+            ),
           ),
-        ),
-        Expanded(
-          child: _results.isEmpty
-              ? Center(
-                  child: Padding(
-                      padding: const EdgeInsets.all(UiSpacing.large),
-                      child: Text(_exhausted ? '未找到满足条件的在线作品' : '加载中…',
-                          style: TextStyle(
-                              color: scheme.onSurfaceVariant))))
-              : ListView.builder(
-                  padding: const EdgeInsets.all(UiSpacing.small),
-                  itemCount:
-                      _results.length + (_hasMoreNow || _loading ? 1 : 0),
-                  itemBuilder: (context, index) {
-                    if (index >= _results.length) {
-                      return _LoadMoreFooter(
-                        loading: _loading,
-                        hasMore: _hasMoreNow,
-                        onLoad: () => _loadRound(),
-                      );
-                    }
-                    return _OnlineResultTile(
-                        work: _results[index], localRjs: localRjs);
-                  },
-                ),
-        ),
-      ],
+          if (_results.isEmpty)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: Text(_exhausted ? '未找到满足条件的在线作品' : '加载中…')),
+            ),
+          if (_results.isNotEmpty && widget.grid)
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              sliver: SliverMasonryGrid.count(
+                crossAxisCount: 2,
+                mainAxisSpacing: 16,
+                crossAxisSpacing: 12,
+                childCount: _results.length,
+                itemBuilder: card,
+              ),
+            ),
+          if (_results.isNotEmpty && !widget.grid)
+            SliverList.builder(itemCount: _results.length, itemBuilder: card),
+          if (_results.isNotEmpty) SliverToBoxAdapter(child: footer()),
+        ],
+      ),
     );
   }
 }
@@ -619,18 +569,22 @@ class _LoadMoreFooter extends StatelessWidget {
       return const Padding(
         padding: EdgeInsets.all(20),
         child: Center(
-            child: SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2))),
+          child: SizedBox(
+            width: 20,
+            height: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
       );
     }
     if (!hasMore) {
       return Padding(
         padding: const EdgeInsets.all(16),
         child: Center(
-          child: Text('已加载全部',
-              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+          child: Text(
+            '已加载全部',
+            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+          ),
         ),
       );
     }
@@ -641,8 +595,7 @@ class _LoadMoreFooter extends StatelessWidget {
           onPressed: onLoad,
           icon: const Icon(Icons.expand_more, size: 18),
           label: const Text('加载更多'),
-          style: OutlinedButton.styleFrom(
-              visualDensity: VisualDensity.compact),
+          style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
         ),
       ),
     );

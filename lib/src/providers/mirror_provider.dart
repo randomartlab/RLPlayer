@@ -3,11 +3,12 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import '../services/secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/online_models.dart';
 import '../services/kikoeru_api_service.dart';
+import '../services/work_identity.dart';
 
 /// 镜像实例（PRD 决策 1：多镜像 + 自动测速选优）。
 class MirrorInstance {
@@ -26,7 +27,11 @@ class MirrorInstance {
   /// 最近一次测速延迟；null = 未测/不可达。
   final int? latencyMs;
 
-  MirrorInstance copyWith({bool? enabled, int? latencyMs, bool clearLatency = false}) {
+  MirrorInstance copyWith({
+    bool? enabled,
+    int? latencyMs,
+    bool clearLatency = false,
+  }) {
     return MirrorInstance(
       host: host,
       label: label,
@@ -47,6 +52,8 @@ class MirrorProvider extends ChangeNotifier {
   static const String _autoSelectKey = 'mirror_auto_select';
   static const String _pinnedHostKey = 'mirror_pinned_host';
   static const String _activeHostKey = 'mirror_active_host';
+  static const String _followSourceForWorksKey = 'mirror_follow_source_for_works';
+  static const String _worksHostKey = 'mirror_works_host';
   static const String _userKeyPrefix = 'mirror_user_';
   static const String _rememberKeyPrefix = 'mirror_remember_';
 
@@ -71,9 +78,11 @@ class MirrorProvider extends ChangeNotifier {
 
   final KikoeruApiService api = KikoeruApiService();
 
-  List<MirrorInstance> _mirrors = [];
+  List<MirrorInstance> _mirrors = List.of(builtinMirrors);
   bool _autoSelect = true;
   String? _pinnedHost;
+  bool _followSourceForWorks = true;
+  String? _fixedWorksHost;
 
   /// 当前生效镜像 host（自动模式下 = 延迟最低的可用实例）。
   String _activeHost = defaultHost;
@@ -94,6 +103,12 @@ class MirrorProvider extends ChangeNotifier {
   bool get autoSelect => _autoSelect;
   String? get pinnedHost => _pinnedHost;
   String get activeHost => _activeHost;
+  bool get followSourceForWorks => _followSourceForWorks;
+
+  /// 作品请求与媒体地址的实际来源；关闭跟随后独立于账号站点。
+  String get worksHost => _followSourceForWorks
+      ? activeHost
+      : (_fixedWorksHost ?? activeHost);
   bool get initializing => _initializing;
 
   MirrorInstance? get activeMirror => _mirrors
@@ -111,6 +126,7 @@ class MirrorProvider extends ChangeNotifier {
 
   /// 会话实际所在的镜像（与"当前浏览用的镜像"区分开）。
   String? get loginHost {
+    if (_activeToken?.isNotEmpty == true) return _activeHost;
     if (_defaultToken != null && _defaultToken!.isNotEmpty) return defaultHost;
     for (final e in _customTokens.entries) {
       if (e.value.isNotEmpty) return e.key;
@@ -120,11 +136,11 @@ class MirrorProvider extends ChangeNotifier {
 
   /// 任一镜像有登录会话（评论等需要登录的功能判断，2026-09-02）。
   bool get hasAnyLogin =>
-      _defaultToken != null ||
-      _customTokens.values.any((t) => t.isNotEmpty);
+      _defaultToken != null || _customTokens.values.any((t) => t.isNotEmpty);
 
-  MirrorProvider() {
-    _init();
+  MirrorProvider({bool initialize = true}) {
+    api.init(defaultHost);
+    if (initialize) _init();
   }
 
   Future<void> _init() async {
@@ -150,11 +166,9 @@ class MirrorProvider extends ChangeNotifier {
         .toList();
     // 去重（迁移后可能与内置镜像重复）。
     final seen = <String>{};
-    _mirrors = _mirrors
-        .where((m) => seen.add(m.host))
-        .toList();
+    _mirrors = _mirrors.where((m) => seen.add(m.host)).toList();
     if (_mirrors.isEmpty) {
-      _mirrors = builtinMirrors;
+      _mirrors = List.of(builtinMirrors);
     } else {
       // 旧数据补齐内置镜像（去重）。
       for (final builtin in builtinMirrors) {
@@ -174,6 +188,12 @@ class MirrorProvider extends ChangeNotifier {
     if (!_mirrors.any((m) => m.host == _activeHost)) {
       _activeHost = defaultHost;
     }
+    _followSourceForWorks = prefs.getBool(_followSourceForWorksKey) ?? true;
+    _fixedWorksHost = prefs.getString(_worksHostKey);
+    if (!_mirrors.any((m) => m.host == _fixedWorksHost)) {
+      _fixedWorksHost = _activeHost;
+    }
+    _applyActiveMirror();
     _initializing = false;
     notifyListeners();
 
@@ -186,6 +206,7 @@ class MirrorProvider extends ChangeNotifier {
     } else {
       _applyActiveMirror();
     }
+    await _persistSourceSelection();
 
     // 后台校验会话有效性（仅 401 视为凭证作废）。
     unawaited(_validateSessions());
@@ -212,7 +233,7 @@ class MirrorProvider extends ChangeNotifier {
   ///    `currentUser` 仍为 null → 界面显示「未登录（游客浏览）」，
   ///    而收藏/标记其实还是登录态（`hasAnyLogin` 为 true）。
   Future<void> _restoreSessions() async {
-    const storage = FlutterSecureStorage();
+    const storage = accountStorage;
     // 插件自检（Android）：主版本升级后旧数据可能已无法解密。
     // flutter_secure_storage 10.x → 11.0.0 属破坏性变更，官方文档明确
     // "data saved using deprecated algorithms will be unusable"；11.0.0 的
@@ -220,9 +241,11 @@ class MirrorProvider extends ChangeNotifier {
     // 「token 被误删」与「加密存储根本读不出来」。
     try {
       final up = await storage.checkUpgradeStatus();
-      _logAuth('加密存储自检 state=${up.state.name} reason=${up.reason.name} '
-          '条目=${up.entryCount} 下次访问将丢弃=${up.willDiscardOnNextAccess}'
-          '${up.details == null ? '' : ' · ${up.details}'}');
+      _logAuth(
+        '加密存储自检 state=${up.state.name} reason=${up.reason.name} '
+        '条目=${up.entryCount} 下次访问将丢弃=${up.willDiscardOnNextAccess}'
+        '${up.details == null ? '' : ' · ${up.details}'}',
+      );
     } catch (e) {
       _logAuth('加密存储自检不可用：${e.runtimeType}');
     }
@@ -252,8 +275,10 @@ class MirrorProvider extends ChangeNotifier {
       if (prefs.getBool(_rememberKeyPrefix + mirror.host) ?? false) {
         _rememberedHosts.add(mirror.host);
       }
-      _logAuth('已恢复会话 ${mirror.host}（token ${token.length} 位'
-          '${name.isEmpty ? '' : '，$name'}）');
+      _logAuth(
+        '已恢复会话 ${mirror.host}（token ${token.length} 位'
+        '${name.isEmpty ? '' : '，$name'}）',
+      );
       notifyListeners();
     }
     _applyActiveMirror();
@@ -280,16 +305,21 @@ class MirrorProvider extends ChangeNotifier {
     if (sessions.isEmpty) return;
     for (final entry in sessions.entries) {
       final host = entry.key;
+      final validationApi = KikoeruApiService()..init(host, entry.value);
       try {
-        api.switchHost(host, entry.value);
-        final info = await api.getUserInfo();
-        final name = (info['name'] ??
-                (info['user'] is Map ? (info['user'] as Map)['name'] : null))
-            ?.toString();
+        final info = await validationApi.getUserInfo();
+        final name =
+            (info['name'] ??
+                    (info['user'] is Map
+                        ? (info['user'] as Map)['name']
+                        : null))
+                ?.toString();
         final prefs = await SharedPreferences.getInstance();
         if (name != null && name.isNotEmpty) {
           _users[host] = OnlineUser(
-              id: (info['id'] as num?)?.toInt() ?? 0, name: name);
+            id: (info['id'] as num?)?.toInt() ?? 0,
+            name: name,
+          );
           await prefs.setString(_userKeyPrefix + host, name);
         } else if (!_users.containsKey(host)) {
           _users[host] = OnlineUser(id: 0, name: host.split('.').first);
@@ -309,6 +339,7 @@ class MirrorProvider extends ChangeNotifier {
           _logAuth('暂无法校验 $host（${status ?? e.runtimeType}）→ 保留会话');
         }
       }
+      validationApi.close();
       notifyListeners();
     }
     _applyActiveMirror();
@@ -325,7 +356,7 @@ class MirrorProvider extends ChangeNotifier {
     _users.remove(host);
     _rememberedHosts.remove(host);
     api.forgetToken(host);
-    const storage = FlutterSecureStorage();
+    const storage = accountStorage;
     await storage.delete(key: _tokenKey(host));
     await storage.delete(key: _accountKey(host));
     final prefs = await SharedPreferences.getInstance();
@@ -340,14 +371,51 @@ class MirrorProvider extends ChangeNotifier {
 
   // ---- 镜像管理 ----
 
+  static String _normalizeMirrorAddress(String address) {
+    final input = address.trim();
+    final uri = Uri.tryParse(
+      input.contains('://') ? input : 'https://$input',
+    );
+    if (uri == null ||
+        !const ['http', 'https'].contains(uri.scheme) ||
+        uri.host.isEmpty ||
+        RegExp(r'\s').hasMatch(input) ||
+        uri.userInfo.isNotEmpty ||
+        (uri.path.isNotEmpty && uri.path != '/') ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        (uri.hasPort && (uri.port < 1 || uri.port > 65535))) {
+      throw const FormatException('请输入有效的 HTTP(S) API 根地址，不含路径、参数或账号密码');
+    }
+    final host = uri.host.toLowerCase();
+    final officialHost = host.startsWith('www.') ? host.substring(4) : host;
+    if (!uri.hasPort) {
+      if (officialHost == 'asmr.one') return defaultHost;
+      for (final number in [100, 200, 300]) {
+        if (officialHost == 'asmr-$number.com' ||
+            officialHost == 'asmr-$number.one') {
+          return 'api.asmr-$number.com';
+        }
+      }
+    }
+    return uri.origin.startsWith('https://')
+        ? uri.origin.substring(8)
+        : uri.origin;
+  }
+
   Future<bool> addMirror(String host, {String? label}) async {
-    final normalized = host.trim();
-    if (normalized.isEmpty) return false;
-    if (_mirrors.any((m) => m.host == normalized)) return false;
-    _mirrors.add(MirrorInstance(
-      host: normalized,
-      label: label?.isNotEmpty == true ? label! : normalized,
-    ));
+    final normalized = _normalizeMirrorAddress(host);
+    if (_mirrors.any((m) =>
+        KikoeruApiService.normalizeHost(m.host) ==
+        KikoeruApiService.normalizeHost(normalized))) {
+      return false;
+    }
+    _mirrors.add(
+      MirrorInstance(
+        host: normalized,
+        label: label?.isNotEmpty == true ? label! : normalized,
+      ),
+    );
     await _persistMirrors();
     notifyListeners();
     return true;
@@ -359,9 +427,13 @@ class MirrorProvider extends ChangeNotifier {
     if (_pinnedHost == host) _pinnedHost = null;
     if (_activeHost == host) {
       _activeHost = defaultHost;
-      _applyActiveMirror();
     }
+    if (_fixedWorksHost == host) {
+      _fixedWorksHost = _activeHost;
+    }
+    _applyActiveMirror();
     await _persistMirrors();
+    await _persistSourceSelection();
     notifyListeners();
   }
 
@@ -375,22 +447,40 @@ class MirrorProvider extends ChangeNotifier {
 
   Future<void> _persistMirrors() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_mirrorsKey, _mirrors
-        .map((m) => jsonEncode(
-            {'host': m.host, 'label': m.label, 'enabled': m.enabled}))
-        .toList());
+    await prefs.setStringList(
+      _mirrorsKey,
+      _mirrors
+          .map(
+            (m) => jsonEncode({
+              'host': m.host,
+              'label': m.label,
+              'enabled': m.enabled,
+            }),
+          )
+          .toList(),
+    );
   }
 
   // ---- 测速选优（PRD 决策 1 / 验收 #18） ----
 
   /// 并发测速全部启用镜像，自动切换到延迟最低的可用实例。
   /// 返回按延迟排序的结果（手动测速入口展示用）。
-  Future<List<MirrorInstance>> speedTest() async {
+  Future<List<MirrorInstance>>? _speedTesting;
+  Future<List<MirrorInstance>> speedTest() {
+    return _speedTesting ??= _runSpeedTest().whenComplete(() {
+      _speedTesting = null;
+    });
+  }
+
+  Future<List<MirrorInstance>> _runSpeedTest() async {
+    final startingHost = _activeHost;
     final enabled = _mirrors.where((m) => m.enabled).toList();
-    final results = await Future.wait(enabled.map((m) async {
-      final latency = await KikoeruApiService.healthCheck(m.host);
-      return m.copyWith(latencyMs: latency, clearLatency: latency == null);
-    }));
+    final results = await Future.wait(
+      enabled.map((m) async {
+        final latency = await KikoeruApiService.healthCheck(m.host);
+        return m.copyWith(latencyMs: latency, clearLatency: latency == null);
+      }),
+    );
 
     _mirrors = _mirrors.map((m) {
       final tested = results.where((r) => r.host == m.host).firstOrNull;
@@ -399,54 +489,101 @@ class MirrorProvider extends ChangeNotifier {
     notifyListeners();
 
     // 选优：延迟最低的可达实例。
-    final reachable =
-        results.where((m) => m.latencyMs != null).toList()
-          ..sort((a, b) => a.latencyMs!.compareTo(b.latencyMs!));
+    final reachable = results.where((m) =>
+        m.latencyMs != null &&
+        _mirrors.any((current) => current.host == m.host && current.enabled))
+        .toList()
+      ..sort((a, b) => a.latencyMs!.compareTo(b.latencyMs!));
 
     if (reachable.isNotEmpty) {
       final best = reachable.first;
-      if (_autoSelect && best.host != _activeHost) {
+      if (_autoSelect &&
+          _activeHost == startingHost &&
+          best.host != _activeHost) {
         debugPrint('[Mirror] 自动切换到最优镜像: ${best.host} (${best.latencyMs}ms)');
         _activeHost = best.host;
         _consecutiveFailures = 0;
         _applyActiveMirror();
       }
     }
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_activeHostKey, _activeHost);
+    await _persistSourceSelection();
     notifyListeners();
-    return results..sort((a, b) => (a.latencyMs ?? 99999).compareTo(b.latencyMs ?? 99999));
+    return results
+      ..sort((a, b) => (a.latencyMs ?? 99999).compareTo(b.latencyMs ?? 99999));
   }
 
   /// 手动固定镜像（关闭自动选优），或传 null 恢复自动。
   Future<void> pinMirror(String? host) async {
-    final prefs = await SharedPreferences.getInstance();
-    if (host == null) {
-      _autoSelect = true;
-      _pinnedHost = null;
-      await prefs.setBool(_autoSelectKey, true);
-      await prefs.remove(_pinnedHostKey);
-      unawaited(speedTest());
-    } else {
-      _autoSelect = false;
-      _pinnedHost = host;
+    if (host != null && !_mirrors.any((m) => m.host == host)) {
+      throw const FormatException('请先添加该备用源');
+    }
+    final enableMirror = host != null &&
+        _mirrors.any((m) => m.host == host && !m.enabled);
+    _autoSelect = host == null;
+    _pinnedHost = host;
+    if (host != null) {
+      if (enableMirror) {
+        _mirrors = _mirrors
+            .map((m) => m.host == host ? m.copyWith(enabled: true) : m)
+            .toList();
+      }
       _activeHost = host;
-      await prefs.setBool(_autoSelectKey, false);
-      await prefs.setString(_pinnedHostKey, host);
-      await prefs.setString(_activeHostKey, host);
       _applyActiveMirror();
     }
     notifyListeners();
+    if (enableMirror) await _persistMirrors();
+    await _persistSourceSelection();
+    if (host == null) unawaited(speedTest());
+  }
+
+  Future<void> setFollowSourceForWorks(bool follow) async {
+    if (_followSourceForWorks == follow) return;
+    _fixedWorksHost = worksHost;
+    _followSourceForWorks = follow;
+    _applyActiveMirror();
+    notifyListeners();
+    await _persistSourceSelection();
+  }
+
+  Future<void> _persistSourceSelection() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_autoSelectKey, _autoSelect);
+    await prefs.setString(_activeHostKey, _activeHost);
+    await prefs.setBool(_followSourceForWorksKey, _followSourceForWorks);
+    await prefs.setString(_worksHostKey, worksHost);
+    if (_pinnedHost == null) {
+      await prefs.remove(_pinnedHostKey);
+    } else {
+      await prefs.setString(_pinnedHostKey, _pinnedHost!);
+    }
   }
 
   void _applyActiveMirror() {
-    final token = _activeToken;
-    api.switchHost(_activeHost, token);
+    final host = worksHost;
+    final token = host == defaultHost ? _defaultToken : _customTokens[host];
+    if (api.host != KikoeruApiService.normalizeHost(host)) {
+      _consecutiveFailures = 0;
+    }
+    api.switchHost(host, token ?? '');
   }
 
-  String? get _activeToken => _activeHost == defaultHost
-      ? _defaultToken
-      : _customTokens[_activeHost];
+  /// 登录使用独立客户端，避免切换账号源或后台续登改变作品请求来源。
+  Future<(OnlineUser, String)> _loginAt(
+    String host,
+    String name,
+    String password,
+  ) async {
+    final scoped = KikoeruApiService()..init(host, '');
+    try {
+      final user = await scoped.login(name, password);
+      return (user, scoped.token ?? '');
+    } finally {
+      scoped.close();
+    }
+  }
+
+  String? get _activeToken =>
+      _activeHost == defaultHost ? _defaultToken : _customTokens[_activeHost];
 
   // Token 缓存（启动时从 secure storage 恢复；写穿）。
   final Map<String, String> _customTokens = {};
@@ -457,27 +594,31 @@ class MirrorProvider extends ChangeNotifier {
   /// 在任一已登录镜像上执行需登录的请求（收藏等，2026-09-03）。
   /// 返回任务结果；无登录会话返回 null。
   Future<T?> withLoginHost<T>(
-      Future<T> Function(KikoeruApiService api) task) async {
-    String? target;
-    if (_defaultToken != null && _defaultToken!.isNotEmpty) {
-      target = defaultHost;
-    } else {
-      for (final e in _customTokens.entries) {
-        if (e.value.isNotEmpty) {
-          target = e.key;
-          break;
-        }
-      }
-    }
+    Future<T> Function(KikoeruApiService api) task,
+  ) async {
+    final target = loginHost;
     if (target == null) return null;
-    final prev = api.host;
+    final scoped = KikoeruApiService()
+      ..init(
+        target,
+        target == defaultHost ? _defaultToken : _customTokens[target],
+      );
     try {
-      api.switchHost(target,
-          target == defaultHost ? _defaultToken : _customTokens[target]);
-      return await task(api);
+      return await task(scoped);
     } finally {
-      api.switchHost(prev);
+      scoped.close();
     }
+  }
+
+  int _accountRevision = 0;
+  int get accountRevision => _accountRevision;
+  String get accountKey => loginHost == null
+      ? 'local'
+      : '${KikoeruApiService.normalizeHost(loginHost!)}|${_users[loginHost]?.name ?? ''}';
+  String? get accountUserName => _users[loginHost]?.name;
+  void accountDataChanged() {
+    _accountRevision++;
+    notifyListeners();
   }
 
   /// 登录态标记/评分写入（/api/review）。返回是否成功（未登录返回 false）。
@@ -496,6 +637,7 @@ class MirrorProvider extends ChangeNotifier {
       );
       return true;
     });
+    if (ok == true) accountDataChanged();
     return ok ?? false;
   }
 
@@ -505,6 +647,7 @@ class MirrorProvider extends ChangeNotifier {
       await api.deleteReview(workId);
       return true;
     });
+    if (ok == true) accountDataChanged();
     return ok ?? false;
   }
 
@@ -513,95 +656,116 @@ class MirrorProvider extends ChangeNotifier {
     int pageSize = 50,
     String? filter,
   }) async {
-    final list = await withLoginHost((api) async {
-      final out = <Map<String, dynamic>>[];
-      var page = 1;
-      while (page <= 50) {
-        final items = await api.fetchMyReviews(
-            page: page, pageSize: pageSize, filter: filter);
-        if (items.isEmpty) break;
-        out.addAll(items);
-        if (items.length < pageSize) break;
-        page++;
-      }
-      return out;
-    });
-    return list ?? const [];
-  }
-
-  Future<List<Map<String, dynamic>>> fetchAccountPlaylists() async {
-    return await withLoginHost((api) => api.getAccountPlaylists()) ??
+    return await withLoginHost((api) => api.getMyReviewsAll(filter: filter)) ??
         const [];
   }
 
-  Future<bool> createAccountPlaylist(String name) async {
-    final ok = await withLoginHost((api) async {
-      await api.createPlaylist(name);
-      return true;
-    });
-    return ok ?? false;
+  Future<List<Map<String, dynamic>>> fetchAccountPlaylists() async =>
+      await withLoginHost((api) => api.getAccountPlaylists()) ?? const [];
+
+  Future<String?> createAccountPlaylist(String name) async {
+    final id = await withLoginHost((api) => api.createPlaylist(name));
+    if (id != null) accountDataChanged();
+    return id;
   }
 
   Future<bool> addWorkToAccountPlaylist(
-      String playlistId, String workId) async {
-    final ok = await withLoginHost((api) async {
-      await api.addWorksToPlaylist(playlistId, [workId]);
-      return true;
+    String playlistId,
+    String workId, {
+    int? serverWorkId,
+  }) async {
+    final code = RegExp(r'^(RJ|BJ|VJ)', caseSensitive: false).hasMatch(workId)
+        ? workId.toUpperCase()
+        : 'RJ$workId';
+    bool contains(List<Map<String, dynamic>> items) => items.any((row) {
+      final w = row['work'] is Map ? row['work'] as Map : row;
+      final id = int.tryParse('${w['id'] ?? w['work_id']}');
+      return id ==
+              (serverWorkId ??
+                  int.tryParse(code.replaceFirst(RegExp(r'^[A-Z]+'), ''))) ||
+          canonicalWorkKey(w['source_id']?.toString()) ==
+              canonicalWorkKey(code);
     });
+    final ok = await withLoginHost((api) async {
+      if (contains(await api.getPlaylistWorks(playlistId))) return true;
+      await api.addWorksToPlaylist(playlistId, [code]);
+      for (var attempt = 0; attempt < 3; attempt++) {
+        if (contains(await api.getPlaylistWorks(playlistId))) return true;
+        await Future<void>.delayed(Duration(milliseconds: 250 * (attempt + 1)));
+      }
+      throw KikoeruApiException('服务器尚未确认作品已加入，请刷新歌单后重试', null);
+    });
+    if (ok == true) accountDataChanged();
     return ok ?? false;
   }
 
-  Future<List<Map<String, dynamic>>> fetchPlaylistWorks(String id) async {
-    return await withLoginHost((api) => api.getPlaylistWorks(id)) ??
-        const [];
+  Future<List<Map<String, dynamic>>> fetchPlaylistWorks(String id) async =>
+      await withLoginHost((api) => api.getPlaylistWorks(id)) ?? const [];
+
+  Future<void> editAccountPlaylist(
+    String id, {
+    required String name,
+    required int privacy,
+    required String description,
+  }) async {
+    if (!hasAnyLogin) throw StateError('请先登录');
+    await withLoginHost(
+      (api) => api.editPlaylist(
+        id,
+        name: name,
+        privacy: privacy,
+        description: description,
+      ),
+    );
+    accountDataChanged();
+  }
+
+  Future<void> deleteAccountPlaylist(String id, {bool owned = true}) async {
+    if (!hasAnyLogin) throw StateError('请先登录');
+    await withLoginHost((api) => api.deletePlaylist(id, owned: owned));
+    accountDataChanged();
+  }
+
+  Future<void> removeAccountPlaylistWork(String id, int workId) async {
+    if (!hasAnyLogin) throw StateError('请先登录');
+    await withLoginHost((api) async {
+      await api.removeWorksFromPlaylist(id, [workId]);
+      final remaining = await api.getPlaylistWorks(id);
+      if (remaining.any(
+        (r) => '${(r['work'] is Map ? r['work']['id'] : r['id'])}' == '$workId',
+      ))
+        throw StateError('服务器尚未确认移除，请刷新后重试');
+    });
+    accountDataChanged();
   }
 
   /// 作品评论拉取：优先走「当前镜像已登录」的会话；若当前镜像未登录
   /// 但其他镜像登录过（自动测速切换场景），临时用登录过的镜像请求并
   /// 恢复（实机反馈 2026-09-02：one 登录后激活镜像切走 → 评论 404）。
-  Future<List<Map<String, dynamic>>?> fetchWorkReviews(int workId,
-      {int page = 1, int pageSize = 20}) async {
-    // 找已登录的镜像（当前激活优先，其次默认，最后任意）。
-    String? target;
-    // 只要有任何 token 即视为已登录宿主。
-    if (_defaultToken != null) target = defaultHost;
-    if (target == null) {
-      for (final e in _customTokens.entries) {
-        if (e.value.isNotEmpty) {
-          target = e.key;
-          break;
-        }
-      }
-    }
-    if (target == null) return null; // 游客。
-
-    final prevHost = api.host;
-    try {
-      final token = target == defaultHost
-          ? _defaultToken
-          : _customTokens[target];
-      api.switchHost(target, token);
-      return await api.getWorkReviews(workId,
-          page: page, pageSize: pageSize);
-    } finally {
-      // 恢复原 host（token 由 host 记忆）。
-      api.switchHost(prevHost);
-    }
+  Future<List<Map<String, dynamic>>?> fetchWorkReviews(
+    int workId, {
+    int page = 1,
+    int pageSize = 20,
+  }) async {
+    return withLoginHost<List<Map<String, dynamic>>?>(
+      (api) => api.getWorkReviews(workId, page: page, pageSize: pageSize),
+    );
   }
 
   /// 登录当前镜像。[remember] = true 时把账号一并存入加密存储，
   /// 服务端 token 过期（401）后冷启动可自动重新登录（kikoflu 同款做法）。
   /// 默认不记——密码存本地由用户显式勾选决定。
-  Future<OnlineUser> login(String name, String password,
-      {bool remember = false}) async {
+  Future<OnlineUser> login(
+    String name,
+    String password, {
+    bool remember = false,
+  }) async {
     final host = _activeHost;
-    api.switchHost(host, '');
-    final user = await api.login(name, password);
+    final (user, token) = await _loginAt(host, name, password);
     _users[host] = user;
-    final token = api.token ?? '';
     _tokenStoreError = null;
 
-    const storage = FlutterSecureStorage();
+    const storage = accountStorage;
     if (token.isEmpty) {
       _tokenStoreError = '服务端未返回 token，无法保持登录';
       _logAuth('登录异常 $host：服务端未返回 token');
@@ -611,6 +775,7 @@ class MirrorProvider extends ChangeNotifier {
       } else {
         _customTokens[host] = token;
       }
+      _applyActiveMirror();
       try {
         await storage.write(key: _tokenKey(host), value: token);
         _logAuth('已写入 token $host（${token.length} 位）');
@@ -649,7 +814,7 @@ class MirrorProvider extends ChangeNotifier {
     if (!(prefs.getBool(_rememberKeyPrefix + host) ?? false)) return false;
     String? raw;
     try {
-      raw = await const FlutterSecureStorage().read(key: _accountKey(host));
+      raw = await accountStorage.read(key: _accountKey(host));
     } catch (e) {
       _logAuth('读取记住的账号失败 $host：${e.runtimeType}');
       return false;
@@ -659,18 +824,16 @@ class MirrorProvider extends ChangeNotifier {
       final map = jsonDecode(raw) as Map<String, dynamic>;
       final name = map['name'] as String;
       final password = map['password'] as String;
-      api.switchHost(host, '');
-      final user = await api.login(name, password);
-      final token = api.token ?? '';
+      final (user, token) = await _loginAt(host, name, password);
       if (token.isEmpty) return false;
       if (host == defaultHost) {
         _defaultToken = token;
       } else {
         _customTokens[host] = token;
       }
+      _applyActiveMirror();
       _users[host] = user;
-      await const FlutterSecureStorage()
-          .write(key: _tokenKey(host), value: token);
+      await accountStorage.write(key: _tokenKey(host), value: token);
       await prefs.setString(_userKeyPrefix + host, name);
       _rememberedHosts.add(host);
       notifyListeners();
@@ -689,14 +852,45 @@ class MirrorProvider extends ChangeNotifier {
 
   // ---- 失败自动切换（连续失败 ≥3 次，PRD 决策 1） ----
 
-  void reportRequestFailure() {
+  /// Catalogue misses, auth requirements and local parsing/storage errors do
+  /// not establish a broken mirror. Ignore responses from an old host too.
+  void reportRequestFailure({required Object error, String? host}) {
+    if (host != null &&
+        KikoeruApiService.normalizeHost(host) !=
+            KikoeruApiService.normalizeHost(worksHost))
+      return;
+    if (!_isConnectionFailure(error)) return;
     _consecutiveFailures++;
-    debugPrint('[Mirror] 请求失败 ($_consecutiveFailures/3): $_activeHost');
-    if (_autoSelect && _consecutiveFailures >= 3) {
+    debugPrint('[Mirror] 请求失败 ($_consecutiveFailures/3): $worksHost');
+    if (_followSourceForWorks && _autoSelect && _consecutiveFailures >= 3) {
       _consecutiveFailures = 0;
       unawaited(speedTest());
     }
   }
 
-  void reportRequestSuccess() => _consecutiveFailures = 0;
+  static bool _isConnectionFailure(Object error) {
+    if (error is KikoeruApiException) {
+      final original = error.originalError;
+      return original is int
+          ? original >= 500 && original <= 599
+          : original is Object && _isConnectionFailure(original);
+    }
+    if (error is! DioException) return false;
+    return switch (error.type) {
+      DioExceptionType.connectionTimeout ||
+      DioExceptionType.sendTimeout ||
+      DioExceptionType.receiveTimeout ||
+      DioExceptionType.connectionError => true,
+      DioExceptionType.badResponse => (error.response?.statusCode ?? 0) >= 500,
+      _ => false,
+    };
+  }
+
+  void reportRequestSuccess({String? host}) {
+    if (host == null ||
+        KikoeruApiService.normalizeHost(host) ==
+            KikoeruApiService.normalizeHost(worksHost)) {
+      _consecutiveFailures = 0;
+    }
+  }
 }

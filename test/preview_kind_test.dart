@@ -9,8 +9,9 @@ void main() {
     final dir = Directory.systemTemp.createTempSync('pk');
     // PNG 魔数内容但 .lrc 扩展 → 判图（用户反馈混淆场景）。
     final f = File('${dir.path}/fake.lrc')
-      ..writeAsBytesSync([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] +
-          List.filled(200, 0));
+      ..writeAsBytesSync(
+        [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] + List.filled(200, 0),
+      );
     expect(classifyPreviewFile(f), PreviewKind.image);
   });
 
@@ -34,8 +35,9 @@ void main() {
   test('真 PNG 图片判图', () {
     final dir = Directory.systemTemp.createTempSync('pk4');
     final f = File('${dir.path}/cover.png')
-      ..writeAsBytesSync([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] +
-          List.filled(400, 0));
+      ..writeAsBytesSync(
+        [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] + List.filled(400, 0),
+      );
     expect(classifyPreviewFile(f), PreviewKind.image);
   });
 }

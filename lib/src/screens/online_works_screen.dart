@@ -9,10 +9,17 @@ import '../models/online_models.dart';
 import '../providers/library_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/online_provider.dart';
+import '../providers/subtitle_library_provider.dart';
+import 'subtitle_works_screen.dart';
 import '../utils/cover_loading.dart';
 import '../utils/paged_request_gate.dart';
 import '../utils/paging.dart';
 import '../utils/ui_tokens.dart';
+import '../utils/responsive_grid_helper.dart';
+import '../widgets/subtitle_badges.dart';
+import '../widgets/work_browse_bits.dart';
+import '../widgets/artwork_image.dart';
+import '../services/privacy_mode.dart';
 import '../widgets/responsive_sheet.dart';
 import 'online_work_detail_screen.dart';
 
@@ -23,8 +30,13 @@ import 'online_work_detail_screen.dart';
 /// - 已下载作品角标 → 点击进入本地详情（M4 版）；未下载 → 在线详情；
 /// - 断网/失败错误态不崩溃（验收 #15）。
 class OnlineWorksScreen extends StatefulWidget {
-  const OnlineWorksScreen(
-      {super.key, this.circleId, this.circleTitle, this.likedOnly = false});
+  const OnlineWorksScreen({
+    super.key,
+    this.circleId,
+    this.circleTitle,
+    this.likedOnly = false,
+    this.onOpenWork,
+  });
 
   /// 社团模式：传入则列出该社团全部作品（点社团名进入，用户需求 2026-09-02）。
   final int? circleId;
@@ -32,6 +44,7 @@ class OnlineWorksScreen extends StatefulWidget {
 
   /// 只显示本机 ♥ 喜欢（作品页过滤，2026-09-03）。
   final bool likedOnly;
+  final ValueChanged<OnlineWork>? onOpenWork;
 
   @override
   State<OnlineWorksScreen> createState() => _OnlineWorksScreenState();
@@ -40,6 +53,7 @@ class OnlineWorksScreen extends StatefulWidget {
 enum _OnlineViewMode { large, small, list }
 
 class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
+  bool _favoritesRequested = false;
   final ScrollController _scrollController = ScrollController();
   _OnlineViewMode _viewMode = _OnlineViewMode.large;
 
@@ -78,24 +92,41 @@ class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
     if (_isCircleMode) {
       unawaited(_loadCircleMore());
     } else {
-      final online = context.read<OnlineProvider>();
-      if (online.works.isEmpty && !online.loading) {
-        unawaited(online.goToPage(1));
-      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final online = context.read<OnlineProvider>();
+        if (online.works.isEmpty && !online.loading) {
+          unawaited(online.goToPage(1));
+        }
+      });
     }
   }
 
   void _scrollListener() => _throttler.call();
 
   /// 预取本页之后的封面（滚动到新条目时不再现取现解码）。
-  void _prefetchCovers(List<OnlineWork> works) {
+  void _prefetchCovers(List<OnlineWork> works, {double? width}) {
     if (!mounted || works.isEmpty) return;
     final mirror = context.read<MirrorProvider>();
-    final columns = _viewMode == _OnlineViewMode.small ? 3 : 2;
+    final layout = ResponsiveGridHelper.forBrowsePane(
+      width ?? MediaQuery.sizeOf(context).width,
+      home: widget.onOpenWork != null,
+    );
+    final columns = _isCircleMode
+        ? 2
+        : _viewMode == _OnlineViewMode.small
+        ? layout.smallGridColumns
+        : layout.largeGridColumns;
     CoverPrefetcher.instance.enqueue(
       context,
       works.map((w) => mirror.api.coverUrl(w.id)),
-      coverCacheWidthForColumns(context, columns: columns),
+      coverCacheWidthForColumns(
+        context,
+        columns: columns,
+        spacing: _isCircleMode ? 16 : 12,
+        horizontalPadding: _isCircleMode ? 40 : 32,
+        availableWidth: width,
+      ),
     );
   }
 
@@ -106,14 +137,17 @@ class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
     try {
       final mirror = context.read<MirrorProvider>();
       final works = await mirror.api.getCircleWorksPage(
-          widget.circleId!, _circlePage + 1,
-          order: _circleOrder);
+        widget.circleId!,
+        _circlePage + 1,
+        order: _circleOrder,
+      );
       if (!mounted || !_circleGate.isCurrent(token)) {
         debugPrint('[Online] 社团页已过期，丢弃第 ${_circlePage + 1} 页');
         return;
       }
-      _circleWorks.addAll(mergePagedItems(
-          _circleWorks, works, idOf: (w) => w.id));
+      _circleWorks.addAll(
+        mergePagedItems(_circleWorks, works, idOf: (w) => w.id),
+      );
       _circleHasMore = works.length >= 20;
       _circlePage++;
       _circleError = null;
@@ -161,10 +195,10 @@ class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
   Widget build(BuildContext context) {
     final online = context.watch<OnlineProvider>();
     final mirror = context.watch<MirrorProvider>();
-    final scheme = Theme.of(context).colorScheme;
     if (!_isCircleMode) {
       // 首次进入加载书签状态（游客静默失败）。
-      if (!online.favoritesLoaded) {
+      if (!online.favoritesLoaded && !_favoritesRequested) {
+        _favoritesRequested = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           online.loadFavorites();
         });
@@ -176,17 +210,20 @@ class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
       return Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(UiSpacing.medium,
-                UiSpacing.xSmall, UiSpacing.medium, 0),
+            padding: const EdgeInsets.fromLTRB(
+              UiSpacing.medium,
+              UiSpacing.xSmall,
+              UiSpacing.medium,
+              0,
+            ),
             child: Row(
               children: [
                 Expanded(
                   child: Text(
                     widget.circleTitle ?? '社团作品',
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w500),
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w500,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -202,8 +239,7 @@ class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
                   },
                   itemBuilder: (_) => const [
                     PopupMenuItem(value: 'release', child: Text('发行日')),
-                    PopupMenuItem(
-                        value: 'rate_average_2dp', child: Text('评分')),
+                    PopupMenuItem(value: 'rate_average_2dp', child: Text('评分')),
                     PopupMenuItem(value: 'dl_count', child: Text('销量')),
                     PopupMenuItem(value: 'review_count', child: Text('评价量')),
                     PopupMenuItem(value: 'price', child: Text('价格')),
@@ -221,135 +257,208 @@ class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
       );
     }
 
-    return Column(
-      children: [
-        _offlineBanner(context, online),
-        // 分类 chips（用户清单 #2：全部/全年龄/R18/带字幕）。
-        // 列表模式（T-D02）：全部 / 热门 / 推荐。
-        // 推荐在游客态置灰而不是隐藏：隐藏会让人以为功能不存在，
-        // 置灰 + 说明才告诉他"登录就有"。
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-              UiSpacing.medium, UiSpacing.xSmall, UiSpacing.medium, 0),
-          child: Row(
-            children: [
-              for (final mode in OnlineListMode.values)
-                Padding(
-                  padding: const EdgeInsets.only(right: UiSpacing.small),
-                  child: _ModeChip(mode: mode, online: online),
-                ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-              UiSpacing.medium, UiSpacing.xSmall, UiSpacing.medium, 0),
-          child: SizedBox(
-            height: 40,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: [
-                for (final (value, label) in const [
-                  (0, '全部'),
-                  (1, '全年龄'),
-                  (2, 'R18'),
-                  (3, '带字幕'),
-                ])
-                  Padding(
-                    padding: const EdgeInsets.only(right: UiSpacing.small),
-                    child: FilterChip(
-                      label: Text(label),
-                      selected: online.category == value,
-                      // 热门模式下服务端忽略这些筛选参数，禁用而不是让
-                      // 用户改了看到同一批结果。
-                      onSelected: online.modeSupportsFilters
-                          ? (_) => unawaited(online.setCategory(value))
-                          : null,
-                      visualDensity: VisualDensity.compact,
+    final subtitles = context.watch<SubtitleLibraryProvider>();
+    return LayoutBuilder(
+      builder: (context, constraints) => _buildCatalogue(
+        context,
+        online,
+        mirror,
+        subtitles,
+        constraints.maxWidth,
+      ),
+    );
+  }
+
+  Widget _buildCatalogue(
+    BuildContext context,
+    OnlineProvider online,
+    MirrorProvider mirror,
+    SubtitleLibraryProvider subtitles,
+    double width,
+  ) {
+    return RefreshIndicator(
+      onRefresh: online.refresh,
+      child: CustomScrollView(
+        controller: _scrollController,
+        key: const PageStorageKey('online_work_scroll'),
+        physics: kAlwaysScrollablePhysics,
+        slivers: [
+          SliverToBoxAdapter(child: _offlineBanner(context, online)),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 8, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<OnlineListMode>(
+                        isExpanded: true,
+                        value: online.mode,
+                        items: [
+                          for (final mode in OnlineListMode.values)
+                            DropdownMenuItem(
+                              value: mode,
+                              child: Text(
+                                mode.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: (mode) {
+                          if (mode == null) return;
+                          if (!mode.availableFor(mirror.hasAnyLogin)) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('个性推荐需要先登录账号')),
+                            );
+                          } else {
+                            unawaited(online.setMode(mode));
+                          }
+                        },
+                      ),
                     ),
                   ),
-              ],
-            ),
-          ),
-        ),
-        // 工具行：视图切换（大网格/小网格/列表，对齐 KikoFlu 卡片模式）+ 排序 chips。
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-              UiSpacing.medium, UiSpacing.xSmall, UiSpacing.medium, 0),
-          child: SizedBox(
-            height: UiControlSize.standard,
-            child: Row(
-              children: [
-                _ViewModeIcon(
-                  icon: Icons.grid_view,
-                  selected: _viewMode == _OnlineViewMode.large,
-                  tooltip: '大网格',
-                  onTap: () =>
-                      setState(() => _viewMode = _OnlineViewMode.large),
-                ),
-                _ViewModeIcon(
-                  icon: Icons.grid_view_outlined,
-                  selected: _viewMode == _OnlineViewMode.small,
-                  tooltip: '小网格',
-                  onTap: () =>
-                      setState(() => _viewMode = _OnlineViewMode.small),
-                ),
-                _ViewModeIcon(
-                  icon: Icons.view_list_outlined,
-                  selected: _viewMode == _OnlineViewMode.list,
-                  tooltip: '列表',
-                  onTap: () =>
-                      setState(() => _viewMode = _OnlineViewMode.list),
-                ),
-                const VerticalDivider(width: 1, indent: 12, endIndent: 12),
-                Expanded(
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    children: [
-                      for (final (value, label) in _orders)
-                        Padding(
-                          padding: const EdgeInsets.only(right: UiSpacing.small),
-                          child: FilterChip(
-                            label: Text(label),
-                            selected: online.order == value,
-                            // 热门模式忽略 order（实测），一并禁用。
-                            onSelected: online.modeSupportsFilters
-                                ? (_) => unawaited(online.setOrder(value))
-                                : null,
-                            visualDensity: VisualDensity.compact,
-                          ),
-                        ),
+                  IconButton(
+                    tooltip: '筛选与排序',
+                    icon: Badge(
+                      isLabelVisible: online.category != 0,
+                      child: const Icon(Icons.tune_rounded),
+                    ),
+                    onPressed: () => _showFilters(online),
+                  ),
+                  PopupMenuButton<_OnlineViewMode>(
+                    tooltip: '切换视图',
+                    initialValue: _viewMode,
+                    onSelected: (v) => setState(() => _viewMode = v),
+                    icon: const Icon(Icons.grid_view_rounded),
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(
+                        value: _OnlineViewMode.large,
+                        child: Text('大网格'),
+                      ),
+                      PopupMenuItem(
+                        value: _OnlineViewMode.small,
+                        child: Text('小网格'),
+                      ),
+                      PopupMenuItem(
+                        value: _OnlineViewMode.list,
+                        child: Text('列表'),
+                      ),
                     ],
                   ),
+                  if (subtitles.availability.isNotEmpty)
+                    IconButton(
+                      tooltip: '本地字幕作品',
+                      icon: const Icon(Icons.subtitles_outlined),
+                      onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => const SubtitleWorksScreen(),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          if (online.category != 0)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Text(
+                  online.filterDescription,
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
+              ),
+            ),
+          _buildBody(context, online, width: width),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showFilters(OnlineProvider online) async {
+    var category = online.category, order = online.order;
+    final apply = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, update) => AlertDialog(
+          scrollable: true,
+          title: const Text('筛选与排序'),
+          content: SizedBox(
+            width: 340,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('作品分类'),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    for (final e in const [
+                      (0, '全部'),
+                      (1, '全年龄'),
+                      (2, 'R18'),
+                      (3, '有字幕'),
+                    ])
+                      ChoiceChip(
+                        label: Text(e.$2),
+                        selected: category == e.$1,
+                        onSelected: (_) => update(() => category = e.$1),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                const Text('排序'),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    for (final e in _orders)
+                      ChoiceChip(
+                        label: Text(e.$2),
+                        selected: order == e.$1,
+                        onSelected: (_) => update(() => order = e.$1),
+                      ),
+                  ],
+                ),
+                if (online.mode != OnlineListMode.all)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 16),
+                    child: Text('在当前热门或推荐的完整结果中筛选和排序。'),
+                  ),
+                if (category == 3)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 12),
+                    child: Text('包含站点字幕；热门与推荐同时识别已导入的本地字幕。'),
+                  ),
               ],
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => update(() {
+                category = 0;
+                order = 'release';
+              }),
+              child: const Text('重置'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('应用'),
+            ),
+          ],
         ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: UiSpacing.medium),
-          child: Row(
-            children: [
-              Icon(Icons.dns_outlined,
-                  size: UiIconSize.small, color: scheme.onSurfaceVariant),
-              const SizedBox(width: UiSpacing.xSmall),
-              Expanded(
-                child: Text(
-                  '当前镜像：${mirror.activeHost}'
-                  '${mirror.activeMirror?.latencyMs != null ? '（${mirror.activeMirror!.latencyMs}ms）' : ''}'
-                  '${mirror.currentUser != null ? ' · 已登录 ${mirror.currentUser!.name}' : ' · 游客浏览'}',
-                  style: UiTextStyles.supporting
-                      .copyWith(color: scheme.onSurfaceVariant),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-        ),
-        Expanded(child: _buildBody(context, online)),
-      ],
+      ),
     );
+    if (apply == true)
+      await online.applyFilters(category: category, order: order);
   }
 
   /// 离线/请求失败横幅（T-D05）。
@@ -365,7 +474,11 @@ class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
     );
   }
 
-  Widget _buildBody(BuildContext context, OnlineProvider online) {
+  Widget _buildBody(
+    BuildContext context,
+    OnlineProvider online, {
+    double? width,
+  }) {
     final scheme = Theme.of(context).colorScheme;
 
     // 社团模式：独立数据源渲染。
@@ -380,10 +493,10 @@ class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
         onRefresh: _refreshCircle,
         child: MasonryGridView.count(
           controller: _scrollController,
-          padding: const EdgeInsets.all(UiSpacing.small),
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 100),
           crossAxisCount: 2,
-          mainAxisSpacing: UiSpacing.small,
-          crossAxisSpacing: UiSpacing.small,
+          mainAxisSpacing: 20,
+          crossAxisSpacing: 16,
           cacheExtent: kListCacheExtent,
           physics: kAlwaysScrollablePhysics,
           itemCount: _circleWorks.length + (_circleHasMore ? 1 : 0),
@@ -397,13 +510,14 @@ class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
             }
             // 每 6 格预取其后若干张封面（队列去重，重复入队是空操作）。
             if (index % 6 == 0) {
-              _prefetchCovers(_circleWorks
-                  .skip(index)
-                  .take(7)
-                  .toList(growable: false));
+              _prefetchCovers(
+                _circleWorks.skip(index).take(7).toList(growable: false),
+              );
             }
-            return _OnlineWorkCard(
-                work: _circleWorks[index], mode: CardMode.medium);
+            return OnlineWorkBrowserCard(
+              work: _circleWorks[index],
+              mode: CardMode.medium,
+            );
           },
         ),
       );
@@ -413,32 +527,40 @@ class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
     final likedOnly = widget.likedOnly;
     final library = context.watch<LibraryProvider>();
     final likedIds = library.likedRjCodes
-        .map((rj) => rj.replaceFirst(RegExp(r'^(RJ|BJ|VJ)', caseSensitive: false), ''))
+        .map(
+          (rj) =>
+              rj.replaceFirst(RegExp(r'^(RJ|BJ|VJ)', caseSensitive: false), ''),
+        )
         .map(int.tryParse)
         .whereType<int>()
         .toSet();
     final List<OnlineWork> works = likedOnly
-        ? online.works
-            .where((w) => likedIds.contains(w.id.toString()))
-            .toList()
+        ? online.works.where((w) => likedIds.contains(w.id)).toList()
         : online.works;
 
     if (likedOnly && works.isEmpty && !online.loading) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(UiSpacing.xLarge),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.favorite_border,
+      return SliverFillRemaining(
+        hasScrollBody: false,
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(UiSpacing.xLarge),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.favorite_border,
                   size: 48,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant),
-              const SizedBox(height: UiSpacing.medium),
-              Text('没有 ♥ 喜欢的在线作品',
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(height: UiSpacing.medium),
+                Text(
+                  '没有 ♥ 喜欢的在线作品',
                   style: TextStyle(
-                      color:
-                          Theme.of(context).colorScheme.onSurfaceVariant)),
-            ],
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -446,90 +568,104 @@ class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
 
     // 错误态（断网/镜像不可达）：保留页面结构不崩溃（验收 #15）。
     if (online.error != null && online.works.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(UiSpacing.xLarge),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.cloud_off, size: 64, color: scheme.onSurfaceVariant),
-              const SizedBox(height: UiSpacing.medium),
-              Text(
-                '在线服务暂不可用',
-                style: Theme.of(context)
-                    .textTheme
-                    .titleMedium
-                    ?.copyWith(color: scheme.onSurfaceVariant),
-              ),
-              const SizedBox(height: UiSpacing.xSmall),
-              Text(
-                online.error!,
-                style: UiTextStyles.supporting
-                    .copyWith(color: scheme.onSurfaceVariant),
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: UiSpacing.large),
-              FilledButton.icon(
-                onPressed: () => online.refresh(),
-                icon: const Icon(Icons.refresh),
-                label: const Text('重试'),
-              ),
-            ],
+      return SliverFillRemaining(
+        hasScrollBody: false,
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(UiSpacing.xLarge),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.cloud_off, size: 64, color: scheme.onSurfaceVariant),
+                const SizedBox(height: UiSpacing.medium),
+                Text(
+                  '在线服务暂不可用',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: UiSpacing.xSmall),
+                Text(
+                  online.error!,
+                  style: Theme.of(context).textTheme.bodySmall,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: UiSpacing.large),
+                FilledButton.icon(
+                  onPressed: () => online.refresh(),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('重试'),
+                ),
+              ],
+            ),
           ),
         ),
       );
     }
 
     if (online.works.isEmpty && online.loading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-
-    if (_viewMode == _OnlineViewMode.list) {
-      return RefreshIndicator(
-        onRefresh: () => online.refresh(),
-        child: ListView.builder(
-          controller: _scrollController,
-          padding: const EdgeInsets.symmetric(vertical: UiSpacing.small),
-          itemCount: works.length + (!likedOnly && online.totalPages > 1 ? 1 : 0),
-          itemBuilder: (context, index) {
-            if (index >= works.length) {
-              return _PagerFooter(online: online);
-            }
-            return _OnlineWorkCard(work: works[index], mode: CardMode.list);
-          },
-        ),
+      return const SliverFillRemaining(
+        hasScrollBody: false,
+        child: Center(child: CircularProgressIndicator()),
       );
     }
 
-    final small = _viewMode == _OnlineViewMode.small;
-    return RefreshIndicator(
-      onRefresh: () => online.refresh(),
-      child: MasonryGridView.count(
-        controller: _scrollController,
-        padding: const EdgeInsets.all(UiSpacing.small),
-        crossAxisCount: small ? 3 : 2,
-        mainAxisSpacing: UiSpacing.small,
-        crossAxisSpacing: UiSpacing.small,
-        cacheExtent: kListCacheExtent,
-        physics: kAlwaysScrollablePhysics,
+    if (works.isEmpty && !online.loading)
+      return const SliverFillRemaining(
+        hasScrollBody: false,
+        child: Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text('当前筛选下没有作品，请调整筛选条件。'),
+          ),
+        ),
+      );
+    if (_viewMode == _OnlineViewMode.list) {
+      return SliverList.builder(
         itemCount: works.length + (!likedOnly && online.totalPages > 1 ? 1 : 0),
+        itemBuilder: (context, index) => index >= works.length
+            ? _PagerFooter(online: online)
+            : _catalogueCard(works[index], CardMode.list),
+      );
+    }
+    final small = _viewMode == _OnlineViewMode.small;
+    final layout = ResponsiveGridHelper.forBrowsePane(
+      width!,
+      home: widget.onOpenWork != null,
+    );
+    return SliverPadding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      sliver: SliverMasonryGrid.count(
+        crossAxisCount: small
+            ? layout.smallGridColumns
+            : layout.largeGridColumns,
+        mainAxisSpacing: 12,
+        crossAxisSpacing: 12,
+        childCount:
+            works.length + (!likedOnly && online.totalPages > 1 ? 1 : 0),
         itemBuilder: (context, index) {
-          if (index >= works.length) {
-            return _PagerFooter(online: online);
-          }
+          if (index >= works.length) return _PagerFooter(online: online);
           if (index % 6 == 0) {
-            _prefetchCovers(works
-                .skip(index)
-                .take(7)
-                .toList(growable: false));
+            _prefetchCovers(works.skip(index).take(7).toList(), width: width);
           }
-          return _OnlineWorkCard(
-              work: works[index],
-              mode: small ? CardMode.compact : CardMode.medium);
+          return _catalogueCard(
+            works[index],
+            small ? CardMode.compact : CardMode.medium,
+          );
         },
       ),
+    );
+  }
+
+  Widget _catalogueCard(OnlineWork work, CardMode mode) {
+    final open = widget.onOpenWork;
+    return OnlineWorkBrowserCard(
+      key: ValueKey(work.id),
+      work: work,
+      mode: mode,
+      onOpen: open == null ? null : () => open(work),
     );
   }
 }
@@ -537,132 +673,150 @@ class _OnlineWorksScreenState extends State<OnlineWorksScreen> {
 /// 在线作品卡片三变体（对齐本地墙 / KikoFlu 卡片模式）。
 enum CardMode { compact, medium, list }
 
-class _OnlineWorkCard extends StatelessWidget {
-  const _OnlineWorkCard({required this.work, this.mode = CardMode.medium});
+/// 008：在线网格可用译名 = titleTranslation；空或同名则不出现。
+String? _onlineTranslation(OnlineWork work) {
+  final t = work.titleTranslation;
+  if (t == null || t.trim().isEmpty || t == work.title) return null;
+  return t;
+}
+
+class OnlineWorkBrowserCard extends StatelessWidget {
+  const OnlineWorkBrowserCard({
+    super.key,
+    required this.work,
+    this.mode = CardMode.medium,
+    this.onOpen,
+  });
 
   final OnlineWork work;
   final CardMode mode;
+  final VoidCallback? onOpen;
 
   @override
   Widget build(BuildContext context) {
+    void open() => Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => OnlineWorkDetailScreen(work: work),
+      ),
+    );
+    final action = onOpen ?? open;
     return switch (mode) {
-      CardMode.compact => _CompactCard(work: work),
-      CardMode.list => _ListCard(work: work),
-      CardMode.medium => _MediumCard(work: work),
+      CardMode.compact => _CompactCard(work: work, onOpen: action),
+      CardMode.list => _ListCard(work: work, onOpen: action),
+      CardMode.medium => _MediumCard(work: work, onOpen: action),
     };
   }
 }
 
 mixin _OnlineCardBase {
-  Widget coverStack(BuildContext context, OnlineWork work,
-      {double? aspectRatio, double? width, double? height}) {
+  Widget coverStack(
+    BuildContext context,
+    OnlineWork work, {
+    double? aspectRatio,
+    double? width,
+    double? height,
+  }) {
     final online = context.watch<OnlineProvider>();
     final mirror = context.read<MirrorProvider>();
     final library = context.watch<LibraryProvider>();
     final scheme = Theme.of(context).colorScheme;
-    final downloaded = online.downloadedRjCodes.contains(work.rjCode);
+    final downloaded = online.isDownloaded(work);
     final liked = library.isLiked(work.rjCode);
+    final subtitleLabel = context.watch<SubtitleLibraryProvider>().labelForWork(
+      work.sourceId ?? work.rjCode,
+    );
+    context.read<SubtitleLibraryProvider>().confirmOnlineMatch(
+      work.sourceId ?? work.rjCode,
+      () => mirror.api.getTracks(work.id),
+    );
 
-    Widget cover = _cover(context, mirror, work);
+    final privacy = context.watch<PrivacyModeStore>().current;
+    final hideCode = privacy.coverShouldBlur || privacy.hidesArtist;
+    final image = CachedNetworkImageProvider(mirror.api.coverUrl(work.id));
 
     // 定尺寸容器在外（masonry 需要子项有固有尺寸），Stack 在内 expand 填满。
     // 修复白屏：裸 Stack 在无界高度约束下抛布局异常。
-    final stack = Stack(
-      fit: StackFit.expand,
-      children: [
-        cover,
-        Positioned(
-          left: UiSpacing.xSmall,
-          bottom: UiSpacing.xSmall,
-          child: _badge(work.rjCode),
-        ),
-        if (work.nsfw)
-          Positioned(
-            right: UiSpacing.xSmall,
-            bottom: UiSpacing.xSmall,
-            child: _badge('R18', color: scheme.error),
-          ),
-        // ♥ 本机喜欢快捷（在线流也可标记/筛选，2026-09-04）。
-        Positioned(
-          left: UiSpacing.xSmall,
-          top: UiSpacing.xSmall,
-          child: GestureDetector(
-            onTap: () =>
-                library.toggleLike(work.rjCode, work.title),
-            child: Container(
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: Colors.black38,
-                shape: BoxShape.circle,
+    final stack = LayoutBuilder(
+      builder: (context, box) => ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ArtworkImage(
+              identity: work.id,
+              image: ResizeImage(
+                image,
+                width: coverCacheWidthFor(
+                  context,
+                  box.maxWidth.clamp(60.0, 480.0),
+                ),
               ),
-              child: Icon(
-                liked ? Icons.favorite : Icons.favorite_border,
-                size: 15,
-                color: liked ? Colors.pinkAccent : Colors.white,
-              ),
+              fallbackLabel: work.rjCode,
             ),
-          ),
-        ),
-        if (downloaded)
-          Positioned(
-            right: UiSpacing.xSmall,
-            top: UiSpacing.xSmall,
-            child: Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-              decoration: BoxDecoration(
-                color: scheme.primary.withValues(alpha: 0.9),
-                borderRadius: BorderRadius.circular(UiRadii.tag),
+            if (!hideCode)
+              Positioned(
+                left: 6,
+                top: 6,
+                right: box.maxWidth < 120 ? 6 : 48,
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: WorkCodeBadge(code: work.rjCode),
+                ),
               ),
-              child: const Text('已下载',
-                  style: TextStyle(
-                      color: Colors.white, fontSize: 10, height: 1.2)),
-            ),
-          ),
-      ],
+            if (box.maxWidth >= 120 &&
+                (subtitleLabel != null || work.siteCaptionLabel != null))
+              Positioned(
+                left: 6,
+                right: 28,
+                bottom: 6,
+                child: Align(
+                  alignment: Alignment.bottomLeft,
+                  child: SubtitleBadges(
+                    work: work,
+                    localLabel: subtitleLabel,
+                    onCover: true,
+                  ),
+                ),
+              ),
+            if (box.maxWidth >= 120)
+              Positioned(
+                right: 2,
+                top: 2,
+                child: IconButton(
+                  tooltip: liked ? '取消喜欢' : '喜欢作品',
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size(44, 44),
+                    backgroundColor: Colors.black.withValues(alpha: 0.16),
+                  ),
+                  onPressed: () => library.toggleLike(work.rjCode, work.title),
+                  icon: Icon(
+                    liked
+                        ? Icons.favorite_rounded
+                        : Icons.favorite_border_rounded,
+                    size: 18,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            if (downloaded)
+              Positioned(
+                right: 8,
+                bottom: 8,
+                child: Icon(
+                  Icons.check_circle_rounded,
+                  size: 18,
+                  color: scheme.surfaceContainerLowest,
+                ),
+              ),
+          ],
+        ),
+      ),
     );
 
     if (aspectRatio != null) {
       return AspectRatio(aspectRatio: aspectRatio, child: stack);
     }
-    return SizedBox(
-      width: width ?? 80,
-      height: height ?? 80,
-      child: stack,
-    );
-  }
-
-  Widget _cover(BuildContext context, MirrorProvider mirror, OnlineWork work) {
-    final scheme = Theme.of(context).colorScheme;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(UiRadii.control),
-      child: CachedNetworkImage(
-        imageUrl: mirror.api.coverUrl(work.id),
-        fit: BoxFit.cover,
-        placeholder: (context, url) =>
-            Container(color: scheme.surfaceContainerHighest),
-        errorWidget: (context, url, error) => Container(
-          color: scheme.surfaceContainerHighest,
-          child: Icon(Icons.album, color: scheme.onSurfaceVariant),
-        ),
-      ),
-    );
-  }
-
-  Widget _badge(String text, {Color? color}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-      decoration: BoxDecoration(
-        color: (color ?? Colors.black).withValues(alpha: 0.75),
-        borderRadius: BorderRadius.circular(UiRadii.tag),
-      ),
-      child: Text(text,
-          style: const TextStyle(
-              color: Colors.white,
-              fontSize: 10,
-              height: 1.2,
-              fontWeight: FontWeight.w500)),
-    );
+    return SizedBox(width: width ?? 80, height: height ?? 80, child: stack);
   }
 
   String dateLabel(OnlineWork work) {
@@ -670,63 +824,68 @@ mixin _OnlineCardBase {
     if (r == null) return '';
     return '${r.year}-${r.month.toString().padLeft(2, '0')}-${r.day.toString().padLeft(2, '0')}';
   }
-
-  void openDetail(BuildContext context, OnlineWork work) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (context) => OnlineWorkDetailScreen(work: work),
-      ),
-    );
-  }
 }
 
 /// 中卡（大网格）：封面 1.3 + 标题/社团/评分行。
 class _MediumCard extends StatelessWidget with _OnlineCardBase {
-  _MediumCard({required this.work});
+  _MediumCard({required this.work, required this.onOpen});
 
   final OnlineWork work;
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return InkWell(
-      onTap: () => openDetail(context, work),
+      onTap: onOpen,
       borderRadius: BorderRadius.circular(UiRadii.control),
       child: Padding(
-        padding: const EdgeInsets.all(6),
+        padding: const EdgeInsets.only(bottom: 4),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // 封面 4:3（实测 asmr.one 封面 560×420，零裁切）。
             coverStack(context, work, aspectRatio: 4 / 3),
-            const SizedBox(height: UiSpacing.xSmall),
-            Text(work.title,
-                style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                    height: 1.35)),
+            const SizedBox(height: 10),
+            BrowseWorkTitle(
+              title: work.title,
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+                height: 1.35,
+              ),
+              expand: BrowseTitleExpand.modal,
+              translatedTitle: _onlineTranslation(work),
+            ),
             if (work.circleName != null) ...[
-              const SizedBox(height: 2),
-              Text(work.circleName!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: 13,
-                      height: 1.3,
-                      color: scheme.onSurfaceVariant)),
+              const SizedBox(height: 5),
+              Text(
+                work.circleName!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.3,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
             ],
-            const SizedBox(height: 3),
+            const SizedBox(height: 6),
             Text(
               [
                 if (work.averageRating != null)
                   '★${work.averageRating!.toStringAsFixed(1)}',
-                if (work.dlCount != null) '${work.dlCount}',
-                dateLabel(work),
+                if (work.dlCount != null) '${work.dlCount} 销量',
+                if (work.release != null)
+                  '${work.release!.year}-${work.release!.month.toString().padLeft(2, '0')}',
+                if (work.nsfw) 'R18',
               ].where((s) => s.isNotEmpty).join(' · '),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                  fontSize: 13, height: 1.3, color: scheme.onSurfaceVariant),
+                fontSize: 11,
+                height: 1.3,
+                color: scheme.onSurfaceVariant,
+              ),
             ),
           ],
         ),
@@ -737,30 +896,32 @@ class _MediumCard extends StatelessWidget with _OnlineCardBase {
 
 /// 紧凑卡（小网格）：正方形封面 + 单行标题。
 class _CompactCard extends StatelessWidget with _OnlineCardBase {
-  _CompactCard({required this.work});
+  _CompactCard({required this.work, required this.onOpen});
 
   final OnlineWork work;
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      onTap: () => openDetail(context, work),
+      onTap: onOpen,
       borderRadius: BorderRadius.circular(UiRadii.control),
       child: Padding(
-        padding: const EdgeInsets.all(6),
+        padding: const EdgeInsets.only(bottom: 4),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             coverStack(context, work, aspectRatio: 4 / 3),
             const SizedBox(height: UiSpacing.xSmall),
             // 实机反馈 2026-09-02：三列窄卡单行截断 → 两行自适应。
-            Text(work.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    height: 1.25)),
+            BrowseWorkTitle(
+              title: work.title,
+              style: Theme.of(
+                context,
+              ).textTheme.labelMedium?.copyWith(height: 1.25),
+              expand: BrowseTitleExpand.modal,
+              translatedTitle: _onlineTranslation(work),
+            ),
           ],
         ),
       ),
@@ -770,19 +931,22 @@ class _CompactCard extends StatelessWidget with _OnlineCardBase {
 
 /// 全卡（列表行）：80×80 封面 + 两行信息。
 class _ListCard extends StatelessWidget with _OnlineCardBase {
-  _ListCard({required this.work});
+  _ListCard({required this.work, required this.onOpen});
 
   final OnlineWork work;
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return InkWell(
-      onTap: () => openDetail(context, work),
+      onTap: onOpen,
       borderRadius: BorderRadius.circular(UiRadii.list),
       child: Padding(
         padding: const EdgeInsets.symmetric(
-            horizontal: UiSpacing.medium, vertical: UiSpacing.small),
+          horizontal: UiSpacing.medium,
+          vertical: UiSpacing.small,
+        ),
         child: Row(
           children: [
             SizedBox(
@@ -795,16 +959,23 @@ class _ListCard extends StatelessWidget with _OnlineCardBase {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(work.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.w500)),
-                  const SizedBox(height: 3),
+                  BrowseWorkTitle(
+                    title: work.title,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  SubtitleBadges(
+                    work: work,
+                    localLabel: context
+                        .watch<SubtitleLibraryProvider>()
+                        .labelForWork(work.rjCode),
+                  ),
+                  const SizedBox(height: 6),
                   Text(
                     [
                       if (work.circleName != null) work.circleName!,
-                      work.rjCode,
                       if (work.averageRating != null)
                         '★${work.averageRating!.toStringAsFixed(1)}',
                       if (work.dlCount != null) '${work.dlCount} 销量',
@@ -813,9 +984,10 @@ class _ListCard extends StatelessWidget with _OnlineCardBase {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                        fontSize: 13,
-                        height: 1.3,
-                        color: scheme.onSurfaceVariant),
+                      fontSize: 13,
+                      height: 1.3,
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
                 ],
               ),
@@ -823,173 +995,6 @@ class _ListCard extends StatelessWidget with _OnlineCardBase {
             Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// 工具栏视图切换按钮。
-class _ViewModeIcon extends StatelessWidget {
-  const _ViewModeIcon({
-    required this.icon,
-    required this.selected,
-    required this.tooltip,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final bool selected;
-  final String tooltip;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return IconButton(
-      icon: Icon(icon),
-      tooltip: tooltip,
-      visualDensity: VisualDensity.compact,
-      color: selected ? scheme.primary : scheme.onSurfaceVariant,
-      onPressed: onTap,
-    );
-  }
-}
-
-/// 列表底部加载态（兜底按钮 + 自动触发说明，2026-09-03：
-/// 防止滚动监听失效导致下拉不继续加载）。
-/// 列表模式 chip（T-D02）：全部 / 热门 / 推荐。
-///
-/// 不可用的模式置灰，点它给一句解释（"登录后可见"），不做成"点了没反应"
-/// —— 那是最难判断是 bug 还是设计的交互。
-class _ModeChip extends StatelessWidget {
-  const _ModeChip({required this.mode, required this.online});
-
-  final OnlineListMode mode;
-  final OnlineProvider online;
-
-  @override
-  Widget build(BuildContext context) {
-    final available = mode.availableFor(context.watch<MirrorProvider>().hasAnyLogin);
-    return FilterChip(
-      // 不可用时走弱化配色：FilterChip 没有 disabled 态（onSelected 仍要给，
-      // 否则点了连解释都没有），所以用 label 颜色 + 不显示勾选表达"现在不能用"。
-      label: Text(mode.label,
-          style: TextStyle(
-            fontSize: 12,
-            color: available ? null : Theme.of(context).disabledColor,
-          )),
-      showCheckmark: available && online.mode == mode,
-      selected: online.mode == mode,
-      visualDensity: VisualDensity.compact,
-      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      onSelected: (_) {
-        if (!available) {
-          ScaffoldMessenger.of(context)
-            ..hideCurrentSnackBar()
-            ..showSnackBar(const SnackBar(
-                content: Text('「推荐」需要登录后才有效果，请先在设置里登录'),
-                duration: Duration(seconds: 3)));
-          return;
-        }
-        unawaited(online.setMode(mode));
-      },
-    );
-  }
-}
-
-/// 分页条（T-E06 页码跳转 + T-E07 每页条数）。
-///
-/// 只在 totalPages > 1 时才被挂进列表（itemCount 那侧已判过），
-/// 所以这里不再处理"只有一页"的空条。
-class _PagerFooter extends StatelessWidget {
-  const _PagerFooter({required this.online});
-
-  final OnlineProvider online;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final current = online.currentPage;
-    final total = online.totalPages;
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-          horizontal: UiSpacing.small, vertical: UiSpacing.medium),
-      child: Column(
-        children: [
-          Wrap(
-            spacing: UiSpacing.xSmall,
-            runSpacing: UiSpacing.xSmall,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              IconButton(
-                iconSize: UiIconSize.standard,
-                icon: const Icon(Icons.chevron_left),
-                onPressed: online.loading || !canGoPrevious(current, total)
-                    ? null
-                    : () => unawaited(online.goToPage(current - 1)),
-              ),
-              for (final page in pageWindow(current: current, total: total))
-                if (page == null)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                    child: Text('…',
-                        style: TextStyle(color: scheme.onSurfaceVariant)),
-                  )
-                else
-                  // 当前页用 ChoiceChip 的选中态：省一套自绘样式，
-                  // 且它与本页排序 chips 同一观感（列表里已有 ChoiceChip）。
-                  ChoiceChip(
-                    label: Text('$page'),
-                    selected: page == current,
-                    visualDensity: VisualDensity.compact,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    onSelected: page == current || online.loading
-                        ? null
-                        : (_) => unawaited(online.goToPage(page)),
-                  ),
-              IconButton(
-                iconSize: UiIconSize.standard,
-                icon: const Icon(Icons.chevron_right),
-                onPressed: online.loading || !canGoNext(current, total)
-                    ? null
-                    : () => unawaited(online.goToPage(current + 1)),
-              ),
-            ],
-          ),
-          const SizedBox(height: UiSpacing.xSmall),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text('每页', style: UiTextStyles.supporting),
-              for (final size in OnlineProvider.pageSizes)
-                Padding(
-                  padding: const EdgeInsets.only(left: UiSpacing.xSmall),
-                  child: ActionChip(
-                    label: Text('$size', style: const TextStyle(fontSize: 12)),
-                    visualDensity: VisualDensity.compact,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    backgroundColor: size == online.pageSize
-                        ? scheme.secondaryContainer
-                        : null,
-                    onPressed: () => unawaited(online.setPageSize(size)),
-                  ),
-                ),
-              const SizedBox(width: UiSpacing.small),
-              Text('$current / $total 页', style: UiTextStyles.supporting),
-            ],
-          ),
-          // 加载中不再吞掉整条：分页时用户可能正要点页，按钮必须可见可点。
-          if (online.loading)
-            Padding(
-              padding: const EdgeInsets.only(top: UiSpacing.small),
-              child: SizedBox(
-                height: 16,
-                width: 16,
-                child: CircularProgressIndicator(
-                    strokeWidth: 2, color: scheme.primary),
-              ),
-            ),
-        ],
       ),
     );
   }
@@ -1013,18 +1018,22 @@ class _LoadMoreFooter extends StatelessWidget {
       return const Padding(
         padding: EdgeInsets.all(24),
         child: Center(
-            child: SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2))),
+          child: SizedBox(
+            width: 20,
+            height: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
       );
     }
     if (!hasMore) {
       return Padding(
         padding: const EdgeInsets.all(16),
         child: Center(
-          child: Text('已加载全部',
-              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+          child: Text(
+            '已加载全部',
+            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+          ),
         ),
       );
     }
@@ -1035,10 +1044,94 @@ class _LoadMoreFooter extends StatelessWidget {
           onPressed: onLoad,
           icon: const Icon(Icons.expand_more, size: 18),
           label: const Text('加载更多'),
-          style: OutlinedButton.styleFrom(
-              visualDensity: VisualDensity.compact),
+          style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
         ),
       ),
     );
   }
+}
+
+class _PagerFooter extends StatelessWidget {
+  const _PagerFooter({required this.online});
+  final OnlineProvider online;
+  Future<void> _jump(BuildContext context) async {
+    final input = TextEditingController(text: '${online.currentPage}');
+    final page = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: const Text('跳转页面'),
+        content: TextField(
+          controller: input,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(
+            labelText: '第 1 到 ${online.totalPages} 页',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, int.tryParse(input.text)),
+            child: const Text('前往'),
+          ),
+        ],
+      ),
+    );
+    input.dispose();
+    if (page != null) await online.goToPage(clampPage(page, online.totalPages));
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 12),
+    child: Column(
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            IconButton(
+              tooltip: '上一页',
+              onPressed:
+                  online.loading ||
+                      !canGoPrevious(online.currentPage, online.totalPages)
+                  ? null
+                  : () => unawaited(online.goToPage(online.currentPage - 1)),
+              icon: const Icon(Icons.chevron_left),
+            ),
+            TextButton(
+              onPressed: () => _jump(context),
+              child: Text('${online.currentPage} / ${online.totalPages}'),
+            ),
+            IconButton(
+              tooltip: '下一页',
+              onPressed:
+                  online.loading ||
+                      !canGoNext(online.currentPage, online.totalPages)
+                  ? null
+                  : () => unawaited(online.goToPage(online.currentPage + 1)),
+              icon: const Icon(Icons.chevron_right),
+            ),
+          ],
+        ),
+        PopupMenuButton<int>(
+          tooltip: '每页条数',
+          onSelected: (size) => unawaited(online.setPageSize(size)),
+          itemBuilder: (_) => [
+            for (final size in OnlineProvider.pageSizes)
+              PopupMenuItem(value: size, child: Text('每页 $size 条')),
+          ],
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text(
+              '每页 ${online.pageSize} 条',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }

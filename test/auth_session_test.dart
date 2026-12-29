@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kiko_local/src/services/kikoeru_api_service.dart';
 
@@ -9,6 +10,34 @@ import 'package:kiko_local/src/services/kikoeru_api_service.dart';
 /// `api.*` 的请求都退化成游客；冷启动恢复时又用业务端点
 /// `/api/favourites` 校验，401/403 就把有效 token 从加密存储删掉。
 void main() {
+  test('queued requests keep origin credentials when sources change, including trailing slash roots', () async {
+    final requests = <RequestOptions>[];
+    final client = Dio();
+    final api = KikoeruApiService(client: client)
+      ..init('https://source-a.example/', 'token-a');
+    addTearDown(api.close);
+    client.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
+      requests.add(request);
+      handler.resolve(Response(
+        requestOptions: request,
+        statusCode: 200,
+        data: <String, dynamic>{'works': [], 'pagination': <String, dynamic>{}},
+      ));
+    }));
+    final oldRequest = api.getWorks();
+    api.switchHost('https://source-b.example/', 'token-b');
+    await oldRequest;
+    await api.getWorks();
+    expect(requests[0].uri.origin, 'https://source-a.example');
+    expect(requests[0].headers['Authorization'], 'Bearer token-a');
+    expect(requests[1].uri.origin, 'https://source-b.example');
+    expect(requests[1].headers['Authorization'], 'Bearer token-b');
+    api.forgetToken('https://source-a.example/');
+    api.switchHost('https://source-a.example');
+    await api.getWorks();
+    expect(requests.last.headers.containsKey('Authorization'), isFalse);
+  });
+
   group('会话按 host 记忆', () {
     test('切到未登录过的镜像 = 游客，切回来自动接上原会话', () {
       final api = KikoeruApiService()..init('api.asmr.one', 'tok-one');
@@ -44,8 +73,10 @@ void main() {
       final api = KikoeruApiService()..init('api.asmr.one', 'tok-one');
       api.switchHost('api.asmr-100.com', 'tok-100');
       expect(api.token, 'tok-100');
-      expect(KikoeruApiService.normalizeHost('api.asmr.one'),
-          'https://api.asmr.one');
+      expect(
+        KikoeruApiService.normalizeHost('api.asmr.one'),
+        'https://api.asmr.one',
+      );
       api.switchHost('https://api.asmr.one');
       expect(api.token, 'tok-one');
     });
@@ -73,8 +104,10 @@ void main() {
       expect(KikoeruApiService.isOfficialHost('https://api.asmr.one'), isTrue);
       expect(KikoeruApiService.isOfficialHost('api.asmr-300.com'), isTrue);
       expect(KikoeruApiService.isOfficialHost('localhost:8888'), isFalse);
-      expect(KikoeruApiService.isOfficialHost('my-kikoeru.example.com'),
-          isFalse);
+      expect(
+        KikoeruApiService.isOfficialHost('my-kikoeru.example.com'),
+        isFalse,
+      );
       expect(KikoeruApiService.isOfficialHost(null), isFalse);
     });
   });

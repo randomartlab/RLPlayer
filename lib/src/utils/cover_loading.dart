@@ -31,8 +31,10 @@ int coverCacheWidthForColumns(
   required int columns,
   double spacing = 8,
   double horizontalPadding = 16,
+  double? availableWidth,
 }) {
-  final screenWidth = MediaQuery.maybeSizeOf(context)?.width ?? 400;
+  final screenWidth =
+      availableWidth ?? MediaQuery.maybeSizeOf(context)?.width ?? 400;
   final cellWidth =
       (screenWidth - horizontalPadding - spacing * (columns - 1)) / columns;
   return coverCacheWidthFor(context, cellWidth.clamp(60, 480));
@@ -78,9 +80,8 @@ class CoverPrefetcher {
         if (!job.context.mounted) continue;
         try {
           await precacheImage(
-            CachedNetworkImageProvider(job.url),
+            ResizeImage(CachedNetworkImageProvider(job.url), width: job.width),
             job.context,
-            size: Size(job.width.toDouble(), job.width.toDouble()),
           );
         } catch (_) {
           // 预取失败静默：卡片自己会走 placeholder/errorBuilder。

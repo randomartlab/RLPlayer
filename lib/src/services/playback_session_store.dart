@@ -23,11 +23,11 @@ class PlaybackSnapshot {
   final String ownerKey;
 
   Map<String, dynamic> toJson() => {
-        'queue': queue.map((t) => t.toJson()).toList(),
-        'index': index,
-        'positionMs': positionMs,
-        'ownerKey': ownerKey,
-      };
+    'queue': queue.map((t) => t.toJson()).toList(),
+    'index': index,
+    'positionMs': positionMs,
+    'ownerKey': ownerKey,
+  };
 
   static PlaybackSnapshot? fromJson(Map<String, dynamic> json) {
     try {
@@ -80,8 +80,7 @@ class PlaybackSessionStore {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_key);
       if (raw == null || raw.isEmpty) return null;
-      return PlaybackSnapshot.fromJson(
-          jsonDecode(raw) as Map<String, dynamic>);
+      return PlaybackSnapshot.fromJson(jsonDecode(raw) as Map<String, dynamic>);
     } catch (e) {
       debugPrint('[Session] 读取失败：$e');
       return null;

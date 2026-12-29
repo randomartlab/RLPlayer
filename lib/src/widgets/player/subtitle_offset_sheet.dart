@@ -21,9 +21,13 @@ class SubtitleOffsetSheet extends StatefulWidget {
     required this.sourcePath,
     required this.sourceName,
     this.overwritesLibraryEntry = false,
+    this.persistOffset,
   });
 
   final LyricController controller;
+
+  /// 保存时一并持久化「本音轨 + 本字幕」的调轴（按音轨分开存，换字幕不沿用）。
+  final Future<void> Function(int offsetMs)? persistOffset;
 
   /// 当前字幕的来源路径（另存时靠它推断作品号）。
   ///
@@ -45,6 +49,7 @@ class SubtitleOffsetSheet extends StatefulWidget {
     required String sourcePath,
     required String sourceName,
     bool overwritesLibraryEntry = false,
+    Future<void> Function(int offsetMs)? persistOffset,
   }) {
     return showModalBottomSheet<bool>(
       context: context,
@@ -55,6 +60,7 @@ class SubtitleOffsetSheet extends StatefulWidget {
         sourcePath: sourcePath,
         sourceName: sourceName,
         overwritesLibraryEntry: overwritesLibraryEntry,
+        persistOffset: persistOffset,
       ),
     );
   }
@@ -103,8 +109,12 @@ class _SubtitleOffsetSheetState extends State<SubtitleOffsetSheet> {
         final dropped = controller.droppedLines;
         return SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(UiSpacing.large, 0,
-                UiSpacing.large, UiSpacing.medium),
+            padding: const EdgeInsets.fromLTRB(
+              UiSpacing.large,
+              0,
+              UiSpacing.large,
+              UiSpacing.medium,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -112,28 +122,33 @@ class _SubtitleOffsetSheetState extends State<SubtitleOffsetSheet> {
                 Row(
                   children: [
                     Expanded(
-                      child: Text('字幕调轴',
-                          style: Theme.of(context).textTheme.titleMedium),
+                      child: Text(
+                        '字幕调轴',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
                     ),
                     Text(
                       ms == 0 ? '未偏移' : '${ms > 0 ? '+' : ''}$ms ms',
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleMedium
-                          ?.copyWith(color: scheme.primary),
+                      style: Theme.of(
+                        context,
+                      ).textTheme.titleMedium?.copyWith(color: scheme.primary),
                     ),
                   ],
                 ),
                 const SizedBox(height: UiSpacing.xSmall),
-                Text('正值 = 字幕往后推（字幕来得太早就加）',
-                    style: UiTextStyles.supporting
-                        .copyWith(color: scheme.onSurfaceVariant)),
+                Text(
+                  '正值 = 字幕往后推（字幕来得太早就加）',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
                 const SizedBox(height: UiSpacing.medium),
                 // 滑杆：两端图标按 kikoflu 的做法做出方向提示。
                 Row(
                   children: [
-                    Icon(Icons.fast_rewind,
-                        size: UiIconSize.small, color: scheme.onSurfaceVariant),
+                    Icon(
+                      Icons.fast_rewind,
+                      size: UiIconSize.small,
+                      color: scheme.onSurfaceVariant,
+                    ),
                     Expanded(
                       child: Slider(
                         value: ms.clamp(-_maxMs, _maxMs).toDouble(),
@@ -141,12 +156,16 @@ class _SubtitleOffsetSheetState extends State<SubtitleOffsetSheet> {
                         max: _maxMs.toDouble(),
                         divisions: _maxMs ~/ 50, // 每档 50ms
                         label: '$ms ms',
-                        onChanged: (value) => controller
-                            .setOffset(Duration(milliseconds: value.round())),
+                        onChanged: (value) => controller.setOffset(
+                          Duration(milliseconds: value.round()),
+                        ),
                       ),
                     ),
-                    Icon(Icons.fast_forward,
-                        size: UiIconSize.small, color: scheme.onSurfaceVariant),
+                    Icon(
+                      Icons.fast_forward,
+                      size: UiIconSize.small,
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ],
                 ),
                 const SizedBox(height: UiSpacing.small),
@@ -169,14 +188,16 @@ class _SubtitleOffsetSheetState extends State<SubtitleOffsetSheet> {
                     padding: const EdgeInsets.only(top: UiSpacing.medium),
                     child: Row(
                       children: [
-                        Icon(Icons.warning_amber_rounded,
-                            size: 18, color: scheme.tertiary),
+                        Icon(
+                          Icons.warning_amber_rounded,
+                          size: 18,
+                          color: scheme.tertiary,
+                        ),
                         const SizedBox(width: UiSpacing.xSmall),
                         Expanded(
                           child: Text(
                             '开头 $dropped 句被推到 0 之前，本次播放不再显示',
-                            style: UiTextStyles.supporting
-                                .copyWith(color: scheme.onSurfaceVariant),
+                            style: Theme.of(context).textTheme.bodySmall,
                           ),
                         ),
                       ],
@@ -185,9 +206,12 @@ class _SubtitleOffsetSheetState extends State<SubtitleOffsetSheet> {
                 if (_saveError != null)
                   Padding(
                     padding: const EdgeInsets.only(top: UiSpacing.medium),
-                    child: Text(_saveError!,
-                        style: UiTextStyles.supporting
-                            .copyWith(color: scheme.error)),
+                    child: Text(
+                      _saveError!,
+                      style: Theme.of(
+                        context,
+                      ).textTheme.bodySmall?.copyWith(color: scheme.error),
+                    ),
                   ),
                 const SizedBox(height: UiSpacing.large),
                 Row(
@@ -210,12 +234,15 @@ class _SubtitleOffsetSheetState extends State<SubtitleOffsetSheet> {
                                 width: 16,
                                 height: 16,
                                 child: CircularProgressIndicator(
-                                    strokeWidth: 2),
+                                  strokeWidth: 2,
+                                ),
                               )
                             : const Icon(Icons.save_alt, size: 18),
-                        label: Text(widget.overwritesLibraryEntry
-                            ? '更新字幕库里的这份 .lrc'
-                            : '另存为 .lrc 到字幕库'),
+                        label: Text(
+                          widget.overwritesLibraryEntry
+                              ? '更新字幕库里的这份 .lrc'
+                              : '另存为 .lrc 到字幕库',
+                        ),
                       ),
                     ),
                   ],
@@ -267,8 +294,9 @@ class _SubtitleOffsetSheetState extends State<SubtitleOffsetSheet> {
       // 落盘成功了才把起点改成当前偏移：否则 dispose 里的回滚会把
       // 用户刚保存的那个轴改回去，屏幕上的字幕与文件内容不一致。
       _enteredAt = controller.offset;
+      await widget.persistOffset?.call(controller.offset.inMilliseconds);
       debugPrint('[Subtitle] 调轴结果已另存 → ${entry.relativePath}');
-      Navigator.of(context).pop(true);
+      if (mounted) Navigator.of(context).pop(true);
     } on SubtitleLibraryException catch (e) {
       if (mounted) setState(() => _saveError = e.message);
     } catch (e) {

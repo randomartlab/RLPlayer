@@ -1,3 +1,4 @@
+import '../widgets/storage_access_prompt.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -15,6 +16,8 @@ import '../providers/update_provider.dart';
 import '../services/privacy_mode.dart';
 import '../utils/app_constants.dart';
 import '../utils/ui_tokens.dart';
+import '../widgets/theme_accent_section.dart';
+import '../widgets/audio_motion_section.dart';
 import 'folder_picker_screen.dart';
 import 'help_screen.dart';
 import 'lyric_style_sheet.dart';
@@ -38,21 +41,22 @@ class SettingsScreen extends StatelessWidget {
     final prefs = context.watch<PreferencesProvider>();
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text('设置', style: UiTextStyles.pageTitle),
-      ),
+      appBar: AppBar(title: const Text('设置')),
       body: ListView(
-        padding: const EdgeInsets.all(UiSpacing.medium),
+        padding: const EdgeInsets.only(
+          left: UiSpacing.large,
+          right: UiSpacing.large,
+          top: UiSpacing.small,
+          bottom: 100,
+        ),
         children: [
           ListTile(
-            leading: _LeadingIcon(
-                icon: Icons.help_outline, context: context),
+            leading: _LeadingIcon(icon: Icons.help_outline, context: context),
             title: const Text('帮助与指南'),
             subtitle: const Text('本地识别 / 补 RJ / 翻译 / 评论 / 镜像 / 搜索'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                  builder: (context) => const HelpScreen()),
+              MaterialPageRoute<void>(builder: (context) => const HelpScreen()),
             ),
           ),
           const SizedBox(height: UiSpacing.medium),
@@ -60,12 +64,15 @@ class SettingsScreen extends StatelessWidget {
             title: '服务器与账号',
             children: [
               ListTile(
-                leading: _LeadingIcon(icon: Icons.dns_outlined, context: context),
-                title: const Text('镜像站点与登录'),
+                leading: _LeadingIcon(
+                  icon: Icons.dns_outlined,
+                  context: context,
+                ),
+                title: const Text('切换源与账号登录'),
                 subtitle: Text(
-                  mirror.currentUser != null
-                      ? '${mirror.activeHost} · 已登录'
-                      : '${mirror.activeHost} · 游客浏览',
+                  '作品源：${mirror.worksHost}\n'
+                  '账号站点：${mirror.activeHost}'
+                  '${mirror.loginHost == mirror.activeHost ? ' · 已登录' : ' · 游客'}',
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.of(context).push(
@@ -75,11 +82,12 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ),
               ListTile(
-                leading:
-                    _LeadingIcon(icon: Icons.bug_report_outlined, context: context),
+                leading: _LeadingIcon(
+                  icon: Icons.bug_report_outlined,
+                  context: context,
+                ),
                 title: const Text('应用内日志'),
-                subtitle:
-                    const Text('排障现场：接口状态码、音源加载、登录态变化'),
+                subtitle: const Text('排障现场：接口状态码、音源加载、登录态变化'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
@@ -95,7 +103,9 @@ class SettingsScreen extends StatelessWidget {
             children: [
               ListTile(
                 leading: _LeadingIcon(
-                    icon: Icons.cloud_outlined, context: context),
+                  icon: Icons.cloud_outlined,
+                  context: context,
+                ),
                 title: const Text('网络元数据'),
                 subtitle: const Text('详情页拉取 CV/标签/封面参考信息'),
                 trailing: Switch(
@@ -105,7 +115,9 @@ class SettingsScreen extends StatelessWidget {
               ),
               ListTile(
                 leading: _LeadingIcon(
-                    icon: Icons.wifi_outlined, context: context),
+                  icon: Icons.wifi_outlined,
+                  context: context,
+                ),
                 title: const Text('仅 Wi-Fi 拉取'),
                 subtitle: const Text('移动网络下不请求元数据/封面'),
                 trailing: Switch(
@@ -116,17 +128,17 @@ class SettingsScreen extends StatelessWidget {
               // DLsite 专用代理（2026-09-02：规则 VPN 直连失败修正）。
               ListTile(
                 leading: _LeadingIcon(
-                    icon: Icons.vpn_lock_outlined, context: context),
+                  icon: Icons.vpn_lock_outlined,
+                  context: context,
+                ),
                 title: const Text('DLsite 代理'),
                 // 输入框放 subtitle 独立行整宽（实机反馈 2026-09-02：
                 // trailing 150dp 大字体挤占；留空 = 直连）。
                 subtitle: TextField(
-                  controller:
-                      TextEditingController(text: prefs.dlsiteProxy),
+                  controller: TextEditingController(text: prefs.dlsiteProxy),
                   decoration: const InputDecoration(
                     hintText: 'host:port（如 127.0.0.1:7890），留空直连',
                     isDense: true,
-                    border: OutlineInputBorder(),
                   ),
                   onSubmitted: (v) => prefs.setDlsiteProxy(v),
                   onChanged: (v) => prefs.setDlsiteProxy(v),
@@ -134,7 +146,9 @@ class SettingsScreen extends StatelessWidget {
               ),
               ListTile(
                 leading: _LeadingIcon(
-                    icon: Icons.network_check_outlined, context: context),
+                  icon: Icons.network_check_outlined,
+                  context: context,
+                ),
                 title: const Text('测试 DLsite 连接'),
                 subtitle: const Text('检查当前网络能否拉取 DLsite 元数据'),
                 onTap: () async {
@@ -142,14 +156,19 @@ class SettingsScreen extends StatelessWidget {
                   final result = await meta.healthCheckDlsite();
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(result),
-                            duration: const Duration(seconds: 3)));
+                      SnackBar(
+                        content: Text(result),
+                        duration: const Duration(seconds: 3),
+                      ),
+                    );
                   }
                 },
               ),
               ListTile(
                 leading: _LeadingIcon(
-                    icon: Icons.subtitles_outlined, context: context),
+                  icon: Icons.subtitles_outlined,
+                  context: context,
+                ),
                 title: const Text('默认显示字幕'),
                 subtitle: const Text('播放器打开时直接进入歌词/字幕视图'),
                 trailing: Switch(
@@ -159,10 +178,14 @@ class SettingsScreen extends StatelessWidget {
               ),
               ListTile(
                 leading: _LeadingIcon(
-                    icon: Icons.brightness_high_outlined, context: context),
+                  icon: Icons.brightness_high_outlined,
+                  context: context,
+                ),
                 title: const Text('播放时屏幕常亮'),
-                subtitle: const Text('有曲目在播就不熄屏（暂停也算）；'
-                    '关则由系统超时熄屏，后台继续播放不受影响'),
+                subtitle: const Text(
+                  '有曲目在播就不熄屏（暂停也算）；'
+                  '关则由系统超时熄屏，后台继续播放不受影响',
+                ),
                 trailing: Switch(
                   value: prefs.keepScreenAwake,
                   onChanged: prefs.setKeepScreenAwake,
@@ -170,26 +193,32 @@ class SettingsScreen extends StatelessWidget {
               ),
               ListTile(
                 leading: _LeadingIcon(
-                    icon: Icons.privacy_tip_outlined, context: context),
+                  icon: Icons.privacy_tip_outlined,
+                  context: context,
+                ),
                 title: const Text('防社死模式'),
-                subtitle: Text(context.watch<PrivacyModeStore>().current.enabled
-                    ? '已开启：通知栏与封面都会隐去作品信息'
-                    : '隐去通知栏/锁屏的作品信息并模糊封面'),
+                subtitle: Text(
+                  context.watch<PrivacyModeStore>().current.enabled
+                      ? '已开启：通知栏与封面都会隐去作品信息'
+                      : '隐去通知栏/锁屏的作品信息并模糊封面',
+                ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
-                    builder: (context) =>
-                        const PrivacyModeSettingsScreen(),
+                    builder: (context) => const PrivacyModeSettingsScreen(),
                   ),
                 ),
               ),
               ListTile(
                 leading: _LeadingIcon(
-                    icon: Icons.auto_awesome_outlined, context: context),
+                  icon: Icons.auto_awesome_outlined,
+                  context: context,
+                ),
                 title: const Text('翻译后自动存入字幕库'),
                 subtitle: const Text(
-                    '整篇翻译完成后，把「原文+译文」双语字幕存进字幕库；'
-                    '关就只在本次播放显示'),
+                  '整篇翻译完成后，把「原文+译文」双语字幕存进字幕库；'
+                  '关就只在本次播放显示',
+                ),
                 trailing: Switch(
                   value: prefs.autoSaveTranslation,
                   onChanged: prefs.setAutoSaveTranslation,
@@ -197,22 +226,29 @@ class SettingsScreen extends StatelessWidget {
               ),
               ListTile(
                 leading: _LeadingIcon(
-                    icon: Icons.cleaning_services_outlined, context: context),
+                  icon: Icons.cleaning_services_outlined,
+                  context: context,
+                ),
                 title: const Text('清理元数据缓存'),
                 subtitle: const Text('清空 NetMeta 表与网络封面（本地数据不受影响）'),
                 onTap: () async {
                   final meta = context.read<NetMetaService>();
                   await meta.clearCache();
                   if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
                         content: Text('元数据缓存已清理'),
-                        duration: Duration(seconds: 2)));
+                        duration: Duration(seconds: 2),
+                      ),
+                    );
                   }
                 },
               ),
               ListTile(
                 leading: _LeadingIcon(
-                    icon: Icons.graphic_eq_outlined, context: context),
+                  icon: Icons.graphic_eq_outlined,
+                  context: context,
+                ),
                 title: const Text('音频增益'),
                 subtitle: Slider(
                   value: audio.gainDb,
@@ -225,7 +261,7 @@ class SettingsScreen extends StatelessWidget {
                 ),
                 trailing: Text(
                   '${audio.gainDb > 0 ? '+' : ''}${audio.gainDb.toStringAsFixed(1)} dB',
-                  style: const TextStyle(fontSize: 12),
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
             ],
@@ -235,8 +271,10 @@ class SettingsScreen extends StatelessWidget {
             title: '本地库',
             children: [
               ListTile(
-                leading:
-                    _LeadingIcon(icon: Icons.folder_outlined, context: context),
+                leading: _LeadingIcon(
+                  icon: Icons.folder_outlined,
+                  context: context,
+                ),
                 title: const Text('扫描根目录'),
                 subtitle: Text(
                   library.roots.isEmpty
@@ -247,15 +285,16 @@ class SettingsScreen extends StatelessWidget {
                 onTap: () => _openRootsManager(context),
               ),
               ListTile(
-                leading:
-                    _LeadingIcon(icon: Icons.refresh, context: context),
+                leading: _LeadingIcon(icon: Icons.refresh, context: context),
                 title: const Text('重新扫描'),
                 subtitle: Text('已入库 ${library.works.length} 个作品'),
                 onTap: () => _rescan(context),
               ),
               ListTile(
-                leading:
-                    _LeadingIcon(icon: Icons.pie_chart_outline, context: context),
+                leading: _LeadingIcon(
+                  icon: Icons.pie_chart_outline,
+                  context: context,
+                ),
                 title: const Text('存储统计'),
                 onTap: () => _showStats(context),
               ),
@@ -267,13 +306,18 @@ class SettingsScreen extends StatelessWidget {
             children: [
               ListTile(
                 leading: _LeadingIcon(
-                    icon: Icons.dark_mode_outlined, context: context),
+                  icon: Icons.dark_mode_outlined,
+                  context: context,
+                ),
                 title: const Text('主题模式'),
                 // SegmentedButton 放 subtitle 位（下方独立行）：
                 // 大字体下不再挤压 leading/标题区（实机反馈适配修复）。
                 subtitle: SegmentedButton<AppThemeMode>(
                   segments: const [
-                    ButtonSegment(value: AppThemeMode.system, label: Text('跟随')),
+                    ButtonSegment(
+                      value: AppThemeMode.system,
+                      label: Text('跟随'),
+                    ),
                     ButtonSegment(value: AppThemeMode.light, label: Text('亮色')),
                     ButtonSegment(value: AppThemeMode.dark, label: Text('暗色')),
                   ],
@@ -282,59 +326,41 @@ class SettingsScreen extends StatelessWidget {
                       themeSettings.setThemeMode(selection.first),
                 ),
               ),
-              ListTile(
-                leading:
-                    _LeadingIcon(icon: Icons.palette_outlined, context: context),
-                title: const Text('主题'),
-                // 下拉放 subtitle 独立行整宽（实机反馈 2026-09-02：
-                // trailing 挤占左侧，大字体不适配）。
-                subtitle: DropdownButton<ColorSchemeType>(
-                  value: themeSettings.settings.colorSchemeType,
-                  isExpanded: true,
-                  items: [
-                    for (final type in ColorSchemeType.values)
-                      DropdownMenuItem(
-                        value: type,
-                        child: Text(_schemeLabel(type)),
-                      ),
-                  ],
-                  onChanged: (value) {
-                    if (value != null) {
-                      themeSettings.setColorSchemeType(value);
-                    }
-                  },
-                ),
-              ),
+              const ThemeAccentSection(),
+              const AudioMotionSection(),
               ListTile(
                 leading: _LeadingIcon(
-                    icon: Icons.format_size_outlined, context: context),
+                  icon: Icons.format_size_outlined,
+                  context: context,
+                ),
                 title: const Text('界面字体大小'),
                 subtitle: Slider(
                   value: uiSettings.uiFontScale,
                   min: 0.7,
                   max: 1.4,
                   divisions: 12,
-                  label:
-                      '${(uiSettings.uiFontScale * 100).toInt()}%',
+                  label: '${(uiSettings.uiFontScale * 100).toInt()}%',
                   onChanged: uiSettings.setUiFontScale,
                 ),
-                trailing: Text(
-                    '${(uiSettings.uiFontScale * 100).toInt()}%'),
+                trailing: Text('${(uiSettings.uiFontScale * 100).toInt()}%'),
               ),
               // 玻璃导航开关接线（V-C03）：机制在 provider 里早就齐了
               // （setNavStyle/setGlassIntensity/setGlassBlurMode + 底栏已实现
               // 液态玻璃渲染），但设置页一直没有入口，用户永远停在经典样式。
               ListTile(
                 leading: _LeadingIcon(
-                    icon: Icons.navigation_outlined, context: context),
+                  icon: Icons.navigation_outlined,
+                  context: context,
+                ),
                 title: const Text('底部导航样式'),
-                subtitle: const Text('经典 58dp / 液态玻璃胶囊 78dp'),
+                subtitle: const Text('简洁导航 / 半透明玻璃'),
                 trailing: SegmentedButton<NavStyle>(
                   segments: const [
+                    ButtonSegment(value: NavStyle.classic, label: Text('经典')),
                     ButtonSegment(
-                        value: NavStyle.classic, label: Text('经典')),
-                    ButtonSegment(
-                        value: NavStyle.liquidGlass, label: Text('玻璃')),
+                      value: NavStyle.liquidGlass,
+                      label: Text('玻璃'),
+                    ),
                   ],
                   selected: {uiSettings.navStyle},
                   showSelectedIcon: false,
@@ -344,31 +370,39 @@ class SettingsScreen extends StatelessWidget {
               if (uiSettings.useLiquidGlass)
                 ListTile(
                   leading: _LeadingIcon(
-                      icon: Icons.blur_on_outlined, context: context),
+                    icon: Icons.blur_on_outlined,
+                    context: context,
+                  ),
                   title: const Text('玻璃强度'),
                   subtitle: Slider(
                     value: uiSettings.glassIntensity,
                     min: 0.0,
                     max: 1.0,
                     divisions: 10,
-                    label:
-                        '${(uiSettings.glassIntensity * 100).toInt()}%',
+                    label: '${(uiSettings.glassIntensity * 100).toInt()}%',
                     onChanged: uiSettings.setGlassIntensity,
                   ),
                   trailing: Text(
-                      '${(uiSettings.glassIntensity * 100).toInt()}%'),
+                    '${(uiSettings.glassIntensity * 100).toInt()}%',
+                  ),
                 ),
               if (uiSettings.useLiquidGlass)
                 ListTile(
                   leading: _LeadingIcon(
-                      icon: Icons.water_outlined, context: context),
+                    icon: Icons.water_outlined,
+                    context: context,
+                  ),
                   title: const Text('模糊模式'),
                   trailing: SegmentedButton<GlassBlurMode>(
                     segments: const [
                       ButtonSegment(
-                          value: GlassBlurMode.clear, label: Text('清晰')),
+                        value: GlassBlurMode.clear,
+                        label: Text('清晰'),
+                      ),
                       ButtonSegment(
-                          value: GlassBlurMode.hazy, label: Text('朦胧')),
+                        value: GlassBlurMode.hazy,
+                        label: Text('朦胧'),
+                      ),
                     ],
                     selected: {uiSettings.glassBlurMode},
                     showSelectedIcon: false,
@@ -378,23 +412,25 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ListTile(
                 leading: _LeadingIcon(
-                    icon: Icons.lyrics_outlined, context: context),
+                  icon: Icons.lyrics_outlined,
+                  context: context,
+                ),
                 title: const Text('歌词字体大小'),
                 subtitle: Slider(
                   value: uiSettings.lyricFontScale,
                   min: 0.7,
                   max: 2.0,
                   divisions: 12,
-                  label:
-                      '${(uiSettings.lyricFontScale * 100).toInt()}%',
+                  label: '${(uiSettings.lyricFontScale * 100).toInt()}%',
                   onChanged: uiSettings.setLyricFontScale,
                 ),
-                trailing: Text(
-                    '${(uiSettings.lyricFontScale * 100).toInt()}%'),
+                trailing: Text('${(uiSettings.lyricFontScale * 100).toInt()}%'),
               ),
               ListTile(
                 leading: _LeadingIcon(
-                    icon: Icons.format_size_outlined, context: context),
+                  icon: Icons.format_size_outlined,
+                  context: context,
+                ),
                 title: const Text('字幕样式分档'),
                 subtitle: const Text('迷你条 / 封面下方 / 全屏，三档各自调'),
                 trailing: const Icon(Icons.chevron_right),
@@ -408,7 +444,9 @@ class SettingsScreen extends StatelessWidget {
             children: [
               ListTile(
                 leading: _LeadingIcon(
-                    icon: Icons.cloud_sync_outlined, context: context),
+                  icon: Icons.cloud_sync_outlined,
+                  context: context,
+                ),
                 title: const Text('刷新全部网络元数据'),
                 subtitle: const Text('对本地全部 RJ 重新拉取 asmr.one/DLsite（慢，可后台）'),
                 trailing: const Icon(Icons.chevron_right),
@@ -428,38 +466,50 @@ class SettingsScreen extends StatelessWidget {
             title: '关于',
             children: [
               ListTile(
-                leading:
-                    _LeadingIcon(icon: Icons.info_outline, context: context),
+                leading: _LeadingIcon(
+                  icon: Icons.info_outline,
+                  context: context,
+                ),
                 title: const Text('RLPlayer'),
-                subtitle: const Text('v$kAppVersion · $kAppTagline\n$kAppCredits'),
+                subtitle: const Text(
+                  'v$kAppVersion · $kAppTagline\n$kAppCredits',
+                ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
-                      builder: (context) => const HelpScreen()),
+                    builder: (context) => const HelpScreen(),
+                  ),
                 ),
               ),
               // 检查更新（T-D06）：主动点才发请求并给结果，
               // 与启动时的静默检查分开 —— 用户主动做的事不能静默失败。
-              Builder(builder: (context) {
-                final update = context.watch<UpdateProvider>();
-                return ListTile(
-                  leading: _LeadingIcon(
-                      icon: Icons.system_update_alt, context: context),
-                  title: const Text('检查更新'),
-                  subtitle: Text(update.hasUpdate
-                      ? '发现新版本 ${update.latestVersion}'
-                      : '当前 v$kAppVersion'),
-                  trailing: update.hasUpdate
-                      ? Badge(
-                          backgroundColor:
-                              Theme.of(context).colorScheme.error,
-                          smallSize: 7,
-                          child: const Icon(Icons.chevron_right),
-                        )
-                      : const Icon(Icons.chevron_right),
-                  onTap: () => _checkUpdate(context, update),
-                );
-              }),
+              Builder(
+                builder: (context) {
+                  final update = context.watch<UpdateProvider>();
+                  return ListTile(
+                    leading: _LeadingIcon(
+                      icon: Icons.system_update_alt,
+                      context: context,
+                    ),
+                    title: const Text('检查更新'),
+                    subtitle: Text(
+                      update.hasUpdate
+                          ? '发现新版本 ${update.latestVersion}'
+                          : '当前 v$kAppVersion',
+                    ),
+                    trailing: update.hasUpdate
+                        ? Badge(
+                            backgroundColor: Theme.of(
+                              context,
+                            ).colorScheme.error,
+                            smallSize: 7,
+                            child: const Icon(Icons.chevron_right),
+                          )
+                        : const Icon(Icons.chevron_right),
+                    onTap: () => _checkUpdate(context, update),
+                  );
+                },
+              ),
             ],
           ),
         ],
@@ -471,46 +521,60 @@ class SettingsScreen extends StatelessWidget {
   /// 全局元数据手动刷新（2026-09-04）：遍历本地 RJ 强制拉取一次。
   /// 主动检查更新（T-D06）：用户点出来的动作必须有回音，
   /// 不能像启动时那样静默 —— 这里三种结果都给提示。
-  Future<void> _checkUpdate(
-      BuildContext context, UpdateProvider update) async {
+  Future<void> _checkUpdate(BuildContext context, UpdateProvider update) async {
     final messenger = ScaffoldMessenger.of(context);
-    messenger.showSnackBar(const SnackBar(
-        content: Text('正在检查…'), duration: Duration(seconds: 2)));
+    messenger.showSnackBar(
+      const SnackBar(content: Text('正在检查…'), duration: Duration(seconds: 2)),
+    );
     final latest = await update.checkManually();
     if (latest == null) {
-      messenger.showSnackBar(const SnackBar(
+      messenger.showSnackBar(
+        const SnackBar(
           content: Text('没取到版本信息（网络不通或接口被限流）'),
-          duration: Duration(seconds: 3)));
+          duration: Duration(seconds: 3),
+        ),
+      );
       return;
     }
     if (!update.hasUpdate) {
-      messenger.showSnackBar(SnackBar(
+      messenger.showSnackBar(
+        SnackBar(
           content: Text('已是最新版（$latest）'),
-          duration: const Duration(seconds: 2)));
+          duration: const Duration(seconds: 2),
+        ),
+      );
       return;
     }
     // 有新版：给"去下载"与"知道了"两个选择。点任一都算知晓，红点不再亮。
     final go = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: const Text('发现新版本'),
-        content: Text('v$kAppVersion → $latest\n\n'
-            '复制下载地址到浏览器打开：\n${update.updateUrl}'),
+        content: Text(
+          'v$kAppVersion → $latest\n\n'
+          '复制下载地址到浏览器打开：\n${update.updateUrl}',
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('知道了')),
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('知道了'),
+          ),
           FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('复制地址')),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('复制地址'),
+          ),
         ],
       ),
     );
     if (go == true) {
       await Clipboard.setData(ClipboardData(text: update.updateUrl ?? ''));
-      messenger.showSnackBar(const SnackBar(
+      messenger.showSnackBar(
+        const SnackBar(
           content: Text('已复制，浏览器粘贴打开'),
-          duration: Duration(seconds: 2)));
+          duration: Duration(seconds: 2),
+        ),
+      );
     }
     await update.dismiss();
   }
@@ -533,15 +597,19 @@ class SettingsScreen extends StatelessWidget {
     } catch (_) {}
     if (rjSet.isEmpty) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('本地库没有带 RJ 的作品')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('本地库没有带 RJ 的作品')));
       }
       return;
     }
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
         content: Text('开始刷新 ${rjSet.length} 个作品的元数据…'),
-        duration: const Duration(seconds: 2)));
+        duration: const Duration(seconds: 2),
+      ),
+    );
     var done = 0;
     for (final rj in rjSet) {
       try {
@@ -550,8 +618,9 @@ class SettingsScreen extends StatelessWidget {
       done++;
     }
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('元数据刷新完成（$done 个）')));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('元数据刷新完成（$done 个）')));
     await library.reloadWorks();
   }
 
@@ -562,23 +631,27 @@ class SettingsScreen extends StatelessWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: const Text('清空播放历史？'),
         content: const Text('此操作会删除全部断点续播位置与播放记录，不可恢复。'),
         actions: [
           TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('取消')),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
           FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('清空')),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('清空'),
+          ),
         ],
       ),
     );
     if (ok != true) return;
     await db.clearHistory();
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('播放历史已清空')));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('播放历史已清空')));
   }
 
   /// 扫描根目录管理（多目录增删，PRD §5.10）。
@@ -600,7 +673,7 @@ class SettingsScreen extends StatelessWidget {
       );
       return;
     }
-    unawaited(library.rescan());
+    unawaited(requestLibraryScan(context));
   }
 
   Future<void> _showStats(BuildContext context) async {
@@ -617,6 +690,7 @@ class SettingsScreen extends StatelessWidget {
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: const Text('存储统计'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -638,33 +712,6 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  String _schemeLabel(ColorSchemeType type) {
-    switch (type) {
-      case ColorSchemeType.oceanBlue:
-        return '海洋蓝（默认）';
-      case ColorSchemeType.forestGreen:
-        return '森林绿';
-      case ColorSchemeType.sunsetOrange:
-        return '日落橙';
-      case ColorSchemeType.lavenderPurple:
-        return '薰衣草紫';
-      case ColorSchemeType.sakuraPink:
-        return '樱花粉';
-      case ColorSchemeType.inkBlack:
-        return '墨玉黑';
-      case ColorSchemeType.roseGold:
-        return '玫瑰金';
-      case ColorSchemeType.tealMint:
-        return '青碧薄荷';
-      case ColorSchemeType.amberHoney:
-        return '琥珀蜜黄';
-      case ColorSchemeType.deepSpace:
-        return '深空紫夜';
-      case ColorSchemeType.dynamic:
-        return '动态取色（Android 12+）';
-    }
-  }
-
 }
 
 /// 设置分组卡片：圆角 16dp + 0.5dp 边框（UI 规范 §5.5）。
@@ -676,7 +723,6 @@ class _SettingsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return Card(
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: UiSpacing.small),
@@ -684,13 +730,8 @@ class _SettingsCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: UiSpacing.large),
-              child: Text(
-                title,
-                style: UiTextStyles.supporting
-                    .copyWith(color: scheme.onSurfaceVariant),
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: UiSpacing.large),
+              child: Text(title, style: Theme.of(context).textTheme.bodySmall),
             ),
             ...children,
           ],
@@ -711,13 +752,13 @@ class _LeadingIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Container(
-      width: UiControlSize.settingsLeading,
-      height: UiControlSize.settingsLeading,
+      width: 40,
+      height: 40,
       decoration: BoxDecoration(
         color: scheme.primaryContainer,
         borderRadius: BorderRadius.circular(UiRadii.control),
       ),
-      child: Icon(icon, color: scheme.onPrimaryContainer),
+      child: Icon(icon, size: 21, color: scheme.onPrimaryContainer),
     );
   }
 }
@@ -730,28 +771,26 @@ class _StatRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: UiSpacing.xSmall),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: TextStyle(color: scheme.onSurfaceVariant)),
-          Text(value, style: const TextStyle(fontWeight: FontWeight.w500)),
+          Text(label, style: Theme.of(context).textTheme.bodySmall),
+          Text(value, style: Theme.of(context).textTheme.titleSmall),
         ],
       ),
     );
   }
 }
 
-/// 扫描根目录管理 Sheet（顶圆角 20dp，全局 BottomSheet 主题）。
+/// 扫描根目录管理 Sheet，沿用全局 BottomSheet 主题。
 class _RootsManagerSheet extends StatelessWidget {
   const _RootsManagerSheet();
 
   @override
   Widget build(BuildContext context) {
     final library = context.watch<LibraryProvider>();
-    final scheme = Theme.of(context).colorScheme;
 
     return SafeArea(
       child: Column(
@@ -762,8 +801,10 @@ class _RootsManagerSheet extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(
-                  child: Text('扫描根目录',
-                      style: Theme.of(context).textTheme.titleMedium),
+                  child: Text(
+                    '扫描根目录',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
                 ),
                 FilledButton.tonalIcon(
                   onPressed: () {
@@ -786,8 +827,7 @@ class _RootsManagerSheet extends StatelessWidget {
               child: Text(
                 '尚未添加扫描根目录。\n扫描引擎会穿透下钻所有层级子目录，\n发现以 RJ 号命名的作品文件夹。',
                 textAlign: TextAlign.center,
-                style: UiTextStyles.supporting
-                    .copyWith(color: scheme.onSurfaceVariant),
+                style: Theme.of(context).textTheme.bodySmall,
               ),
             )
           else

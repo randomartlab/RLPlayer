@@ -116,7 +116,7 @@ PreviewKind _byExt(String path) {
       lower.endsWith('.ass') ||
       lower.endsWith('.ssa') ||
       lower.endsWith('.sbv') ||
-      lower.endsWith('.ttml')) {
+      lower.endsWith('.ttml') || lower.endsWith('.lyric')) {
     return PreviewKind.subtitle;
   }
   return PreviewKind.other;

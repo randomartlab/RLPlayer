@@ -2,13 +2,16 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../widgets/mini_player_visibility.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
 import '../providers/library_provider.dart';
 import '../services/storage_permission.dart';
+import '../widgets/storage_access_prompt.dart';
 import '../utils/ui_tokens.dart';
+import '../services/app_directories.dart';
 
 /// MuMu 等模拟器的共享文件夹挂载点（9p，不走 Android FUSE 仲裁，
 /// 对任意 App uid 可读写）。Mac 侧对应「MuMu 共享文件夹」。
@@ -35,6 +38,7 @@ class FolderPickerScreen extends StatefulWidget {
     this.fileExtensions,
     this.onFilePicked,
     this.fileHint,
+    this.onFilesPicked,
   });
 
   final String title;
@@ -52,6 +56,7 @@ class FolderPickerScreen extends StatefulWidget {
 
   /// 文件列表上方的一行说明（例如「只列出可导入的字幕文件」）。
   final String? fileHint;
+  final void Function(List<String> paths)? onFilesPicked;
 
   @override
   State<FolderPickerScreen> createState() => _FolderPickerScreenState();
@@ -63,12 +68,14 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
 
   /// 当前目录里可挑的文件（只在调用方给了 fileExtensions 时填充）。
   List<File> _files = [];
+  final Set<String> _selectedFiles = {};
   String? _error;
   bool _loading = true;
 
   /// 文件挑选模式：调用方给了扩展名与文件回调（此时底部按钮无意义）。
   bool get _fileMode =>
-      widget.fileExtensions != null && widget.onFilePicked != null;
+      widget.fileExtensions != null &&
+      (widget.onFilePicked != null || widget.onFilesPicked != null);
 
   @override
   void initState() {
@@ -76,7 +83,9 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
     // 本页底部有主操作按钮（设为扫描根目录）→ 隐藏全局迷你条，
     // 防止遮挡确认按钮（2026-09-02 用户反馈）。
     MiniPlayerController.hold();
-    _detectInitialPath();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _detectInitialPath();
+    });
   }
 
   @override
@@ -90,12 +99,16 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
     final given = widget.initialPath;
     if (given != null && given.isNotEmpty) {
       _currentPath = given;
+      while (!Directory(_currentPath).existsSync() && _currentPath != '/') {
+        _currentPath = Directory(_currentPath).parent.path;
+      }
       _open();
       return;
     }
     try {
       final shared = Directory(mumuSharedPath);
-      if (shared.existsSync() && shared.listSync(followLinks: false).isNotEmpty) {
+      if (shared.existsSync() &&
+          shared.listSync(followLinks: false).isNotEmpty) {
         _currentPath = mumuSharedPath;
       }
     } catch (_) {
@@ -110,8 +123,9 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
       _loading = true;
     });
     // 进入选择器前确保对当前目录有实际访问权限（实测而非权限标志位）。
-    final granted = await ensureStorageAccess(_currentPath);
-    if (!granted && !Directory(_currentPath).existsSync()) {
+    final granted = await requestStorageAccess(context, _currentPath);
+    if (!mounted) return;
+    if (!granted) {
       setState(() {
         _error = '无法读取存储目录\n请在系统设置中授予「所有文件访问」权限';
         _loading = false;
@@ -123,9 +137,11 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
       final picked = <File>[];
       // 只有调用方既给了扩展名又给了文件回调才列文件：否则列出来点不动。
       final wantFiles =
-          widget.fileExtensions != null && widget.onFilePicked != null;
-      await for (final entity
-          in Directory(_currentPath).list(followLinks: false)) {
+          widget.fileExtensions != null &&
+          (widget.onFilePicked != null || widget.onFilesPicked != null);
+      await for (final entity in Directory(
+        _currentPath,
+      ).list(followLinks: false)) {
         final base = entity.path.split('/').last;
         if (base.startsWith('.')) continue;
         if (entity is Directory) {
@@ -138,8 +154,10 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
       }
       entries.sort((a, b) => a.path.compareTo(b.path));
       picked.sort((a, b) => a.path.compareTo(b.path));
-      debugPrint('[KikoPick] 打开 $_currentPath → ${entries.length} 个子目录'
-          '${wantFiles ? ' / ${picked.length} 个可选文件' : ''}');
+      debugPrint(
+        '[KikoPick] 打开 $_currentPath → ${entries.length} 个子目录'
+        '${wantFiles ? ' / ${picked.length} 个可选文件' : ''}',
+      );
       setState(() {
         _subdirs = entries;
         _files = picked;
@@ -164,14 +182,47 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
     final parent = Directory(_currentPath).parent.path;
     // 不越过共享挂载点与存储根。
     if (parent.length < _currentPath.length &&
-        !_currentPath.startsWith('/mnt/shared') &&
-        !_currentPath.startsWith(defaultStorageRoot)) {
+        _currentPath != '/mnt/shared' &&
+        (Platform.isMacOS || _currentPath != defaultStorageRoot)) {
       _currentPath = parent;
       _open();
     }
   }
 
+  Future<void> _pickNative() async {
+    try {
+      final paths = await const MethodChannel('dev.rlplayer/desktop')
+          .invokeListMethod<String>('pickPaths', {
+            'files': _fileMode,
+            'multiple': widget.onFilesPicked != null,
+            'initialPath': _currentPath,
+            'extensions': widget.fileExtensions
+                ?.map((ext) => ext.replaceFirst('.', ''))
+                .toList(),
+          });
+      if (!mounted || paths == null || paths.isEmpty) return;
+      if (_fileMode) {
+        if (widget.onFilesPicked != null) {
+          widget.onFilesPicked!(paths);
+        } else {
+          widget.onFilePicked?.call(paths.first);
+        }
+      } else {
+        _currentPath = paths.first;
+        await _open();
+        if (mounted && _error == null) await _selectCurrent();
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('无法打开系统选择器：$error')));
+      }
+    }
+  }
+
   Future<void> _selectCurrent() async {
+    if (!await requestStorageAccess(context, _currentPath) || !mounted) return;
     // 回调模式：只把路径交回调用方，不写扫描根目录、不触发重扫。
     final onPicked = widget.onDirectoryPicked;
     if (onPicked != null) {
@@ -212,11 +263,16 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.title),
         actions: [
+          if (Platform.isMacOS)
+            TextButton.icon(
+              onPressed: _pickNative,
+              icon: const Icon(Icons.folder_open),
+              label: Text(_fileMode ? '从 Finder 选择文件' : '从 Finder 选择文件夹'),
+            ),
           IconButton(
             icon: const Icon(Icons.arrow_upward),
             tooltip: '上一级',
@@ -232,41 +288,72 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(
-                UiSpacing.medium, UiSpacing.small, UiSpacing.medium, 0),
+              UiSpacing.medium,
+              UiSpacing.small,
+              UiSpacing.medium,
+              0,
+            ),
             child: Text(
               _currentPath,
-              style: UiTextStyles.supporting.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
+              style: Theme.of(context).textTheme.bodySmall,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
           ),
           Padding(
             padding: const EdgeInsets.symmetric(
-                horizontal: UiSpacing.small, vertical: UiSpacing.xSmall),
+              horizontal: UiSpacing.small,
+              vertical: UiSpacing.xSmall,
+            ),
             child: Wrap(
               spacing: UiSpacing.small,
               runSpacing: UiSpacing.xSmall,
               children: [
-                _QuickChip(
-                  icon: Icons.folder_shared_outlined,
-                  label: '共享文件夹',
-                  active: _currentPath == mumuSharedPath,
-                  onTap: () {
-                    _currentPath = mumuSharedPath;
-                    _open();
-                  },
-                ),
-                _QuickChip(
-                  icon: Icons.smartphone,
-                  label: '内部存储',
-                  active: _currentPath == defaultStorageRoot,
-                  onTap: () {
-                    _currentPath = defaultStorageRoot;
-                    _open();
-                  },
-                ),
+                if (Platform.isMacOS) ...[
+                  for (final shortcut in [
+                    (Icons.home_outlined, '个人目录', AppDirectories.home),
+                    (
+                      Icons.music_note_outlined,
+                      '音乐',
+                      p.join(AppDirectories.home, 'Music'),
+                    ),
+                    (
+                      Icons.download_outlined,
+                      '下载',
+                      p.join(AppDirectories.home, 'Downloads'),
+                    ),
+                    (Icons.usb_outlined, '外置磁盘', '/Volumes'),
+                  ])
+                    _QuickChip(
+                      icon: shortcut.$1,
+                      label: shortcut.$2,
+                      active: _currentPath == shortcut.$3,
+                      onTap: () {
+                        _currentPath = shortcut.$3;
+                        _open();
+                      },
+                    ),
+                ] else ...[
+                  _QuickChip(
+                    icon: Icons.folder_shared_outlined,
+                    label: '共享文件夹',
+                    active: _currentPath == mumuSharedPath,
+                    onTap: () {
+                      _currentPath = mumuSharedPath;
+                      _open();
+                    },
+                  ),
+                ],
+                if (!Platform.isMacOS)
+                  _QuickChip(
+                    icon: Icons.smartphone,
+                    label: '内部存储',
+                    active: _currentPath == defaultStorageRoot,
+                    onTap: () {
+                      _currentPath = defaultStorageRoot;
+                      _open();
+                    },
+                  ),
               ],
             ),
           ),
@@ -276,15 +363,55 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
       // 文件挑选模式不显示底部按钮：那一刻没有"选中的目录"可言（用户是在
       // 挑文件），而按钮若仍可点就会走默认分支把当前目录**加成扫描根目录并
       // 触发重扫**——用户只是想导个字幕，不该顺手改了库的扫描范围。
-      bottomNavigationBar: _fileMode
+      bottomNavigationBar: widget.onFilesPicked != null
+          ? SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: FilledButton.icon(
+                  onPressed: _selectedFiles.isEmpty
+                      ? null
+                      : () => widget.onFilesPicked!(List.of(_selectedFiles)),
+                  icon: const Icon(Icons.file_download_outlined),
+                  label: Text('导入 ${_selectedFiles.length} 个文件'),
+                ),
+              ),
+            )
+          : _fileMode
           ? null
           : SafeArea(
               child: Padding(
                 padding: const EdgeInsets.all(UiSpacing.medium),
-                child: FilledButton.icon(
-                  onPressed: _selectCurrent,
-                  icon: const Icon(Icons.add),
-                  label: Text(widget.confirmLabel),
+                child: Builder(
+                  builder: (context) {
+                    final blocked =
+                        widget.onDirectoryPicked == null &&
+                        isWholeStorageRoot(_currentPath);
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (blocked)
+                          Padding(
+                            padding: const EdgeInsets.only(
+                              bottom: UiSpacing.small,
+                            ),
+                            child: Text(
+                              '不能把整个内部存储设为扫描根，请进入具体文件夹后再添加',
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                              ),
+                            ),
+                          ),
+                        FilledButton.icon(
+                          onPressed: (_loading || _error != null || blocked)
+                              ? null
+                              : _selectCurrent,
+                          icon: const Icon(Icons.add),
+                          label: Text(widget.confirmLabel),
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
             ),
@@ -299,17 +426,14 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
     }
     if (_error != null) {
       return Center(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(UiSpacing.xLarge),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(_error!, textAlign: TextAlign.center),
               const SizedBox(height: UiSpacing.medium),
-              FilledButton(
-                onPressed: _open,
-                child: const Text('重试'),
-              ),
+              FilledButton(onPressed: _open, child: const Text('重试')),
             ],
           ),
         ),
@@ -330,15 +454,17 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.folder_off_outlined,
-                  size: 48, color: scheme.onSurfaceVariant),
+              Icon(
+                Icons.folder_off_outlined,
+                size: 48,
+                color: scheme.onSurfaceVariant,
+              ),
               const SizedBox(height: UiSpacing.medium),
               Text(
-                isStandardRoot
+                isStandardRoot && Platform.isAndroid
                     ? '此目录对应用不可见（模拟器存储限制）\n试试上方「共享文件夹」，或直接扫描当前目录'
                     : '此目录为空',
-                style: UiTextStyles.supporting
-                    .copyWith(color: scheme.onSurfaceVariant),
+                style: Theme.of(context).textTheme.bodySmall,
                 textAlign: TextAlign.center,
               ),
             ],
@@ -368,11 +494,14 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
         if (widget.fileHint != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(
-                UiSpacing.medium, UiSpacing.small, UiSpacing.medium, 0),
+              UiSpacing.medium,
+              UiSpacing.small,
+              UiSpacing.medium,
+              0,
+            ),
             child: Text(
               widget.fileHint!,
-              style:
-                  UiTextStyles.supporting.copyWith(color: scheme.onSurfaceVariant),
+              style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
         if (_files.isEmpty && _subdirs.isEmpty)
@@ -380,19 +509,44 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
             padding: const EdgeInsets.all(UiSpacing.xLarge),
             child: Text(
               '此目录没有可导入的文件',
-              style:
-                  UiTextStyles.supporting.copyWith(color: scheme.onSurfaceVariant),
+              style: Theme.of(context).textTheme.bodySmall,
               textAlign: TextAlign.center,
             ),
           ),
         for (final file in _files)
           ListTile(
             dense: true,
-            leading: Icon(Icons.subtitles_outlined,
-                size: 20, color: scheme.tertiary),
-            title: Text(p.basename(file.path),
-                maxLines: 1, overflow: TextOverflow.ellipsis),
-            onTap: () => widget.onFilePicked?.call(file.path),
+            leading: Icon(
+              Icons.subtitles_outlined,
+              size: 20,
+              color: scheme.tertiary,
+            ),
+            title: Text(
+              p.basename(file.path),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: widget.onFilesPicked == null
+                ? null
+                : Checkbox(
+                    value: _selectedFiles.contains(file.path),
+                    onChanged: (value) => setState(() {
+                      value == true
+                          ? _selectedFiles.add(file.path)
+                          : _selectedFiles.remove(file.path);
+                    }),
+                  ),
+            onTap: () {
+              if (widget.onFilesPicked != null) {
+                setState(() {
+                  _selectedFiles.contains(file.path)
+                      ? _selectedFiles.remove(file.path)
+                      : _selectedFiles.add(file.path);
+                });
+              } else {
+                widget.onFilePicked?.call(file.path);
+              }
+            },
           ),
         for (final dir in _subdirs)
           ListTile(
@@ -423,9 +577,11 @@ class _QuickChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return ActionChip(
-      avatar: Icon(icon,
-          size: UiIconSize.small,
-          color: active ? scheme.onPrimary : scheme.primary),
+      avatar: Icon(
+        icon,
+        size: UiIconSize.small,
+        color: active ? scheme.onPrimary : scheme.primary,
+      ),
       label: Text(label),
       visualDensity: VisualDensity.compact,
       backgroundColor: active ? scheme.primary : null,

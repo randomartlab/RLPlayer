@@ -16,8 +16,9 @@ void main() {
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('rl_sublib');
-    SharedPreferences.setMockInitialValues(
-        {subtitleLibraryRootOverrideKey: root.path});
+    SharedPreferences.setMockInitialValues({
+      subtitleLibraryRootOverrideKey: root.path,
+    });
   });
   tearDown(() async => root.delete(recursive: true));
 
@@ -33,12 +34,14 @@ void main() {
       expect(await SubtitleLibraryDirectory.resolve(), root.path);
     });
 
-    test('覆盖项指向不存在的路径 → 回落（不让整页打不开）', () async {
+    test('覆盖项不可用时明确报错，不静默切空目录', () async {
       SharedPreferences.setMockInitialValues({
         subtitleLibraryRootOverrideKey: p.join(root.path, 'not_mounted_card'),
       });
-      final resolved = await SubtitleLibraryDirectory.resolve();
-      expect(resolved, isNot(p.join(root.path, 'not_mounted_card')));
+      await expectLater(
+        SubtitleLibraryDirectory.resolve(),
+        throwsA(isA<SubtitleLibraryException>()),
+      );
     });
 
     test('saveOverride(null) 清除覆盖项', () async {
@@ -71,11 +74,15 @@ void main() {
       expect((await listLibraryEntries()).single.workKey, 'BJ7777777');
     });
 
-    test('库目录缺失时返回空列表而不是抛错', () async {
+    test('库目录缺失时保留索引并报告不可用', () async {
       final empty = p.join(root.path, 'sub');
-      SharedPreferences.setMockInitialValues(
-          {subtitleLibraryRootOverrideKey: empty});
-      expect(await listLibraryEntries(), isEmpty);
+      SharedPreferences.setMockInitialValues({
+        subtitleLibraryRootOverrideKey: empty,
+      });
+      await expectLater(
+        listLibraryEntries(),
+        throwsA(isA<SubtitleLibraryException>()),
+      );
     });
 
     test('ass/sbv/ttml 入库（T-B05 补齐的格式真的能用）', () async {
@@ -104,8 +111,10 @@ void main() {
 
     test('非字幕文件拒收并说明原因', () async {
       final src = await seed('in/note.txt', 'hello');
-      expect(() => adoptIntoLibrary(src.path),
-          throwsA(isA<SubtitleLibraryException>()));
+      expect(
+        () => adoptIntoLibrary(src.path),
+        throwsA(isA<SubtitleLibraryException>()),
+      );
     });
 
     test('整文件夹导入保留子目录层级', () async {
@@ -114,18 +123,23 @@ void main() {
       await seed('in/RJ1000013/cover.jpg', 'x');
       final result = await importFolder(p.join(root.path, 'in', 'RJ1000013'));
       expect(result.count, 2);
-      expect(
-          result.imported.map((e) => e.relativePath).toSet(),
-          {'RJ1000013/AudioWorks/a.lrc', 'RJ1000013/AudioWorks/deep/b.srt'});
+      expect(result.imported.map((e) => e.relativePath).toSet(), {
+        'RJ1000013/AudioWorks/a.lrc',
+        'RJ1000013/AudioWorks/deep/b.srt',
+      });
     });
 
     test('粘贴文本：裸名自动补 .lrc，空内容拒收', () async {
-      final result =
-          await importText(content: '[00:00.00]手工歌词', name: 'RJ1000014 手打');
+      final result = await importText(
+        content: '[00:00.00]手工歌词',
+        name: 'RJ1000014 手打',
+      );
       expect(result.imported.single.name, 'RJ1000014 手打.lrc');
       expect(result.imported.single.workKey, 'RJ1000014');
-      await expectLater(importText(content: '   ', name: 'x'),
-          throwsA(isA<SubtitleLibraryException>()));
+      await expectLater(
+        importText(content: '   ', name: 'x'),
+        throwsA(isA<SubtitleLibraryException>()),
+      );
     });
 
     test('结果汇总如实交代导入条数', () async {
@@ -179,32 +193,35 @@ void main() {
       final vtt = await seed('music/RJ1000061/a.vtt', 'a');
       final nodes = [
         FileNode(
-            id: 1,
-            workId: 1,
-            isDirectory: false,
-            name: 'a.mp3',
-            relativePath: 'a.mp3',
-            parentPath: '',
-            filePath: '/music/a.mp3',
-            lyricPath: lrc.path,
-            subtitlePath: vtt.path),
+          id: 1,
+          workId: 1,
+          isDirectory: false,
+          name: 'a.mp3',
+          relativePath: 'a.mp3',
+          parentPath: '',
+          filePath: '/music/a.mp3',
+          lyricPath: lrc.path,
+          subtitlePath: vtt.path,
+        ),
         // 同一作品另一条音轨指向同一个字幕文件。
         FileNode(
-            id: 2,
-            workId: 1,
-            isDirectory: false,
-            name: 'b.mp3',
-            relativePath: 'b.mp3',
-            parentPath: '',
-            filePath: '/music/b.mp3',
-            lyricPath: lrc.path),
+          id: 2,
+          workId: 1,
+          isDirectory: false,
+          name: 'b.mp3',
+          relativePath: 'b.mp3',
+          parentPath: '',
+          filePath: '/music/b.mp3',
+          lyricPath: lrc.path,
+        ),
         const FileNode(
-            id: 3,
-            workId: 1,
-            isDirectory: true,
-            name: 'sub',
-            relativePath: 'sub',
-            parentPath: ''),
+          id: 3,
+          workId: 1,
+          isDirectory: true,
+          name: 'sub',
+          relativePath: 'sub',
+          parentPath: '',
+        ),
       ];
       final entries = sidecarEntries(nodes);
       expect(entries.length, 2);
@@ -214,14 +231,15 @@ void main() {
     test('指向已消失文件的 sidecar 条目被丢掉', () {
       final entries = sidecarEntries([
         FileNode(
-            id: 1,
-            workId: 1,
-            isDirectory: false,
-            name: 'a.mp3',
-            relativePath: 'a.mp3',
-            parentPath: '',
-            filePath: '/music/a.mp3',
-            lyricPath: p.join(root.path, 'already-gone.lrc')),
+          id: 1,
+          workId: 1,
+          isDirectory: false,
+          name: 'a.mp3',
+          relativePath: 'a.mp3',
+          parentPath: '',
+          filePath: '/music/a.mp3',
+          lyricPath: p.join(root.path, 'already-gone.lrc'),
+        ),
       ]);
       expect(entries, isEmpty);
     });
@@ -238,8 +256,12 @@ void main() {
     });
 
     test('改名撞已有名 → 加序号而不是覆盖', () async {
-      final a = await adoptIntoLibrary((await seed('in/RJ1000032/a.lrc', 'a')).path);
-      final b = await adoptIntoLibrary((await seed('in/RJ1000032/b.lrc', 'b')).path);
+      final a = await adoptIntoLibrary(
+        (await seed('in/RJ1000032/a.lrc', 'a')).path,
+      );
+      final b = await adoptIntoLibrary(
+        (await seed('in/RJ1000032/b.lrc', 'b')).path,
+      );
       final renamed = await renameEntry(b, 'a');
       expect(renamed.name, 'a (2).lrc');
       expect(File(a.path).readAsStringSync(), 'a', reason: 'a.lrc 内容没被动');
@@ -247,15 +269,20 @@ void main() {
 
     test('同目录字幕不许改名/移动（会破坏它与音轨的同目录关系）', () {
       final side = _side('/music/RJ1000033/a.lrc', 'a.lrc');
-      expect(() => renameEntry(side, 'x'),
-          throwsA(isA<SubtitleLibraryException>()));
-      expect(() => moveEntry(side, 'RJ1000099'),
-          throwsA(isA<SubtitleLibraryException>()));
+      expect(
+        () => renameEntry(side, 'x'),
+        throwsA(isA<SubtitleLibraryException>()),
+      );
+      expect(
+        () => moveEntry(side, 'RJ1000099'),
+        throwsA(isA<SubtitleLibraryException>()),
+      );
     });
 
     test('移动到库内子目录，路径与展示目录同步更新', () async {
-      final entry =
-          await adoptIntoLibrary((await seed('in/RJ1000034/a.lrc', 'a')).path);
+      final entry = await adoptIntoLibrary(
+        (await seed('in/RJ1000034/a.lrc', 'a')).path,
+      );
       final moved = await moveEntry(entry, '已解析');
       expect(moved.relativePath, '已解析/a.lrc');
       expect(moved.directory, '已解析');
@@ -263,16 +290,18 @@ void main() {
     });
 
     test('移动路径里的 .. 被清洗，越不出库根', () async {
-      final entry =
-          await adoptIntoLibrary((await seed('in/RJ1000035/a.lrc', 'a')).path);
+      final entry = await adoptIntoLibrary(
+        (await seed('in/RJ1000035/a.lrc', 'a')).path,
+      );
       final moved = await moveEntry(entry, '../../escape');
       expect(moved.relativePath, 'a.lrc', reason: '越界段被丢掉 = 移到库根');
       expect(p.isWithin(root.path, moved.path), isTrue);
     });
 
     test('删除：中央库真删文件，sidecar 不碰用户文件', () async {
-      final entry =
-          await adoptIntoLibrary((await seed('in/RJ1000036/a.lrc', 'a')).path);
+      final entry = await adoptIntoLibrary(
+        (await seed('in/RJ1000036/a.lrc', 'a')).path,
+      );
       expect(await deleteEntry(entry), isTrue);
       expect(File(entry.path).existsSync(), isFalse);
 
@@ -283,10 +312,12 @@ void main() {
     });
 
     test('批量删除只报真正删掉的路径', () async {
-      final e1 =
-          await adoptIntoLibrary((await seed('in/RJ1000037/a.lrc', 'a')).path);
-      final e2 =
-          await adoptIntoLibrary((await seed('in/RJ1000037/b.lrc', 'b')).path);
+      final e1 = await adoptIntoLibrary(
+        (await seed('in/RJ1000037/a.lrc', 'a')).path,
+      );
+      final e2 = await adoptIntoLibrary(
+        (await seed('in/RJ1000037/b.lrc', 'b')).path,
+      );
       await deleteEntry(e2); // 先删一次，第二次是"已不存在"
       final removed = await deleteEntries([e1, e2]);
       expect(removed, [e1.path]);
@@ -316,10 +347,16 @@ void main() {
   group('筛选与匹配入口', () {
     test('关键词命中文件名、相对路径与作品号', () {
       final entries = [
-        _lib('${root.path}/RJ1000051/track01.lrc', 'track01.lrc',
-            relative: 'RJ1000051/track01.lrc'),
-        _lib('${root.path}/RJ1000052/other.srt', 'other.srt',
-            relative: 'RJ1000052/other.srt'),
+        _lib(
+          '${root.path}/RJ1000051/track01.lrc',
+          'track01.lrc',
+          relative: 'RJ1000051/track01.lrc',
+        ),
+        _lib(
+          '${root.path}/RJ1000052/other.srt',
+          'other.srt',
+          relative: 'RJ1000052/other.srt',
+        ),
       ];
       expect(filterEntries(entries, 'track').length, 1);
       expect(filterEntries(entries, 'RJ1000052').single.name, 'other.srt');
@@ -328,16 +365,22 @@ void main() {
 
     test('给音轨找字幕：三层规则与详情页同源', () {
       final candidates = [_lib('${root.path}/x.lrc', '歌名.mp3.lrc')];
-      expect(matchLibraryEntryFor('歌名.mp3', candidates)?.name, '歌名.mp3.lrc',
-          reason: '第〇层：字幕名去扩展 = 音轨完整名');
+      expect(
+        matchLibraryEntryFor('歌名.mp3', candidates)?.name,
+        '歌名.mp3.lrc',
+        reason: '第〇层：字幕名去扩展 = 音轨完整名',
+      );
       expect(matchLibraryEntryFor('另一首.mp3', candidates), isNull);
       expect(matchLibraryEntryFor('', candidates), isNull);
     });
 
     test('跨容器同名可命中（第一层比的是基础名，不是完整名）', () {
       final candidates = [_lib('${root.path}/x.lrc', '歌名.mp3.lrc')];
-      expect(matchLibraryEntryFor('歌名.mp4', candidates)?.name, '歌名.mp3.lrc',
-          reason: '同一内容换容器不该判成无字幕');
+      expect(
+        matchLibraryEntryFor('歌名.mp4', candidates)?.name,
+        '歌名.mp3.lrc',
+        reason: '同一内容换容器不该判成无字幕',
+      );
     });
   });
 }
@@ -356,10 +399,10 @@ SubtitleEntry _lib(String path, String name, {String relative = ''}) =>
     );
 
 SubtitleEntry _side(String path, String name) => makeEntry(
-      path: path,
-      name: name,
-      directory: p.dirname(path),
-      sizeBytes: 1,
-      modifiedAt: DateTime(2026, 10, 7),
-      source: SubtitleSource.sidecar,
-    );
+  path: path,
+  name: name,
+  directory: p.dirname(path),
+  sizeBytes: 1,
+  modifiedAt: DateTime(2026, 10, 7),
+  source: SubtitleSource.sidecar,
+);

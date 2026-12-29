@@ -1,0 +1,5 @@
+#include "../../Flutter/Flutter-Release.xcconfig"
+#include "Warnings.xcconfig"
+
+// Flutter 3.44.7's packaging script expects one architecture on this host.
+ARCHS = arm64

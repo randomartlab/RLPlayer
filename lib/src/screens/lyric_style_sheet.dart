@@ -28,7 +28,11 @@ class LyricStyleSheet extends StatelessWidget {
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(
-            UiSpacing.large, 0, UiSpacing.large, UiSpacing.large),
+          UiSpacing.large,
+          0,
+          UiSpacing.large,
+          UiSpacing.large,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -36,8 +40,10 @@ class LyricStyleSheet extends StatelessWidget {
             Row(
               children: [
                 Expanded(
-                  child: Text('字幕样式分档',
-                      style: Theme.of(context).textTheme.titleMedium),
+                  child: Text(
+                    '字幕样式分档',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
                 ),
                 TextButton(
                   onPressed: settings.resetToDefaults,
@@ -46,9 +52,10 @@ class LyricStyleSheet extends StatelessWidget {
               ],
             ),
             const SizedBox(height: UiSpacing.xSmall),
-            Text('三个位置密度不同，各调各的；字号与「歌词字体大小」的倍率相乘。',
-                style: UiTextStyles.supporting.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            Text(
+              '三个位置密度不同，各调各的；字号与「歌词字体大小」的倍率相乘。',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
             const SizedBox(height: UiSpacing.large),
             _Section(context, '迷你播放条'),
             _SliderRow(
@@ -65,8 +72,7 @@ class LyricStyleSheet extends StatelessWidget {
               format: (v) => v.toStringAsFixed(1),
               onChanged: settings.setMiniLineHeight,
             ),
-            _Preview(s.miniFontSize, s.miniLineHeight,
-                compact: true),
+            _Preview(s.miniFontSize, s.miniLineHeight, compact: true),
             const Divider(height: UiSpacing.xLarge),
             _Section(context, '封面下方当前行'),
             _SliderRow(
@@ -109,13 +115,14 @@ class LyricStyleSheet extends StatelessWidget {
   }
 
   Widget _Section(BuildContext context, String title) => Padding(
-        padding: const EdgeInsets.only(bottom: UiSpacing.xSmall),
-        child: Text(title,
-            style: Theme.of(context)
-                .textTheme
-                .titleSmall
-                ?.copyWith(fontWeight: FontWeight.w600)),
-      );
+    padding: const EdgeInsets.only(bottom: UiSpacing.xSmall),
+    child: Text(
+      title,
+      style: Theme.of(
+        context,
+      ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+    ),
+  );
 }
 
 class _SliderRow extends StatelessWidget {
@@ -145,9 +152,13 @@ class _SliderRow extends StatelessWidget {
       children: [
         Row(
           children: [
-            Expanded(child: Text(label, style: UiTextStyles.supporting)),
-            Text('$shown$trailing',
-                style: Theme.of(context).textTheme.bodySmall),
+            Expanded(
+              child: Text(label, style: Theme.of(context).textTheme.bodySmall),
+            ),
+            Text(
+              '$shown$trailing',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           ],
         ),
         Slider(

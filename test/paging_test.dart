@@ -35,7 +35,15 @@ void main() {
     });
 
     test('中间态保留左右邻居 + 首末页', () {
-      expect(pageWindow(current: 10, total: 20), [1, null, 9, 10, 11, null, 20]);
+      expect(pageWindow(current: 10, total: 20), [
+        1,
+        null,
+        9,
+        10,
+        11,
+        null,
+        20,
+      ]);
     });
 
     test('当前页越界时按夹住后的页号开窗', () {
@@ -61,15 +69,26 @@ void main() {
         final window = pageWindow(current: page, total: 25);
         for (var i = 1; i < window.length; i++) {
           expect(
-              window[i] == null && window[i - 1] == null, isFalse,
-              reason: '第 $page 页出现连续省略号');
+            window[i] == null && window[i - 1] == null,
+            isFalse,
+            reason: '第 $page 页出现连续省略号',
+          );
         }
       }
     });
 
     test('radius 可调宽', () {
-      expect(pageWindow(current: 5, total: 50, radius: 2),
-          [1, null, 3, 4, 5, 6, 7, null, 50]);
+      expect(pageWindow(current: 5, total: 50, radius: 2), [
+        1,
+        null,
+        3,
+        4,
+        5,
+        6,
+        7,
+        null,
+        50,
+      ]);
     });
   });
 

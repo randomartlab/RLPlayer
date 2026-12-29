@@ -5,10 +5,16 @@ import 'package:kiko_local/src/providers/online_provider.dart';
 void main() {
   test('游客可用全部/热门，推荐需登录', () {
     expect(OnlineListMode.all.availableFor(false), isTrue);
-    expect(OnlineListMode.popular.availableFor(false), isTrue,
-        reason: '热门端点实测游客 200');
-    expect(OnlineListMode.recommended.availableFor(false), isFalse,
-        reason: '该端点实测游客 401，置灰而不是加载出空白列表');
+    expect(
+      OnlineListMode.popular.availableFor(false),
+      isTrue,
+      reason: '热门端点实测游客 200',
+    );
+    expect(
+      OnlineListMode.recommended.availableFor(false),
+      isFalse,
+      reason: '该端点实测游客 401，置灰而不是加载出空白列表',
+    );
     expect(OnlineListMode.recommended.availableFor(true), isTrue);
   });
 

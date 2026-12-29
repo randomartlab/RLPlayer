@@ -22,15 +22,20 @@ class SearchCondition {
   final String value;
   final bool exclude;
 
-  String get displayValue => type == SearchConditionType.rj && !value.startsWith('RJ')
+  String get displayValue =>
+      type == SearchConditionType.rj && !value.startsWith('RJ')
       ? 'RJ$value'
       : value;
 
-  SearchCondition copyWith({SearchConditionType? type, String? value, bool? exclude}) =>
-      SearchCondition(
-          type: type ?? this.type,
-          value: value ?? this.value,
-          exclude: exclude ?? this.exclude);
+  SearchCondition copyWith({
+    SearchConditionType? type,
+    String? value,
+    bool? exclude,
+  }) => SearchCondition(
+    type: type ?? this.type,
+    value: value ?? this.value,
+    exclude: exclude ?? this.exclude,
+  );
 }
 
 /// 条件组：include 按 [combine] 组合；exclude 单独取出做后置过滤。
@@ -87,7 +92,8 @@ class SearchQuery {
         return work.vasNames.any((n) => n.toLowerCase().contains(v)) ||
             (meta?.netVas.any((n) => n.toLowerCase().contains(v)) ?? false);
       case SearchConditionType.keyword:
-        final hitTitle = work.title.toLowerCase().contains(v) ||
+        final hitTitle =
+            work.title.toLowerCase().contains(v) ||
             (work.circleName?.toLowerCase().contains(v) ?? false) ||
             (work.rjCode?.toLowerCase().contains(v) ?? false) ||
             work.vasNames.any((n) => n.toLowerCase().contains(v)) ||

@@ -18,8 +18,10 @@ void main() {
     expect(lyrics!.lines.length, 2);
     expect(lyrics.lines[0].timestamp, const Duration(seconds: 1));
     expect(lyrics.lines[0].text, '第一句字幕');
-    expect(lyrics.lines[1].timestamp,
-        const Duration(minutes: 1, seconds: 2, milliseconds: 500));
+    expect(
+      lyrics.lines[1].timestamp,
+      const Duration(minutes: 1, seconds: 2, milliseconds: 500),
+    );
   });
 
   test('解析 VTT（含头部与行内标签）', () {

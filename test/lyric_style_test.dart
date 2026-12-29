@@ -74,17 +74,25 @@ void main() {
       await p.setFullActiveFontSize(LyricStyleRange.fullFont.min);
       expect(p.settings.fullActiveFontSize, LyricStyleRange.fullFont.min);
       // 参照系是非活跃行自己的区间，不是活跃行那档。
-      expect(p.settings.fullInactiveFontSize,
-          greaterThanOrEqualTo(LyricStyleRange.fullInactiveFont.min));
-      expect(p.settings.fullInactiveFontSize,
-          lessThan(p.settings.fullActiveFontSize));
+      expect(
+        p.settings.fullInactiveFontSize,
+        greaterThanOrEqualTo(LyricStyleRange.fullInactiveFont.min),
+      );
+      expect(
+        p.settings.fullInactiveFontSize,
+        lessThan(p.settings.fullActiveFontSize),
+      );
     });
 
     test('两档区间必须允许 −2 的差恒成立（否则下限处会相等）', () {
-      expect(LyricStyleRange.fullFont.min - 2,
-          greaterThanOrEqualTo(LyricStyleRange.fullInactiveFont.min));
-      expect(LyricStyleRange.fullFont.max - 2,
-          lessThanOrEqualTo(LyricStyleRange.fullInactiveFont.max));
+      expect(
+        LyricStyleRange.fullFont.min - 2,
+        greaterThanOrEqualTo(LyricStyleRange.fullInactiveFont.min),
+      );
+      expect(
+        LyricStyleRange.fullFont.max - 2,
+        lessThanOrEqualTo(LyricStyleRange.fullInactiveFont.max),
+      );
     });
 
     test('想调到比下限更小的字号时，两档都停在合法值而不是相等', () async {
@@ -92,8 +100,10 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       await p.setFullActiveFontSize(1); // 明显越界
       expect(p.settings.fullActiveFontSize, LyricStyleRange.fullFont.min);
-      expect(p.settings.fullInactiveFontSize,
-          lessThan(p.settings.fullActiveFontSize));
+      expect(
+        p.settings.fullInactiveFontSize,
+        lessThan(p.settings.fullActiveFontSize),
+      );
     });
 
     test('活跃行推到上限时两档都不越界', () async {
@@ -101,8 +111,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       await p.setFullActiveFontSize(99);
       expect(p.settings.fullActiveFontSize, LyricStyleRange.fullFont.max);
-      expect(p.settings.fullInactiveFontSize,
-          LyricStyleRange.fullFont.max - 2);
+      expect(p.settings.fullInactiveFontSize, LyricStyleRange.fullFont.max - 2);
     });
   });
 

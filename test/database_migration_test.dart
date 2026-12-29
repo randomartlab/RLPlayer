@@ -19,9 +19,9 @@ void main() {
       nsfw INTEGER, added_at INTEGER NOT NULL)''');
 
     // 自愈（PRAGMA 检查补列）。
-    final cols = (await db.rawQuery('PRAGMA table_info(works)'))
-        .map((c) => c['name'] as String)
-        .toSet();
+    final cols = (await db.rawQuery(
+      'PRAGMA table_info(works)',
+    )).map((c) => c['name'] as String).toSet();
     expect(cols.contains('vas_names'), isFalse);
     if (!cols.contains('vas_names')) {
       await db.execute('ALTER TABLE works ADD COLUMN vas_names TEXT');
@@ -57,9 +57,9 @@ void main() {
       id INTEGER PRIMARY KEY AUTOINCREMENT, rj_code TEXT,
       title TEXT NOT NULL, root_path TEXT NOT NULL)''');
     for (var i = 0; i < 2; i++) {
-      final cols = (await db.rawQuery('PRAGMA table_info(works)'))
-          .map((c) => c['name'] as String)
-          .toSet();
+      final cols = (await db.rawQuery(
+        'PRAGMA table_info(works)',
+      )).map((c) => c['name'] as String).toSet();
       if (!cols.contains('vas_names')) {
         await db.execute('ALTER TABLE works ADD COLUMN vas_names TEXT');
       }

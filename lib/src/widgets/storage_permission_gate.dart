@@ -51,6 +51,7 @@ class _StoragePermissionGateState extends State<StoragePermissionGate> {
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) => AlertDialog(
+        scrollable: true,
         title: const Text('应用权限'),
         content: Column(
           mainAxisSize: MainAxisSize.min,

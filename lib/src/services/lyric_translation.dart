@@ -56,8 +56,10 @@ class LyricTranslationResult {
 Future<LyricTranslationResult> translateLyrics(
   Lyrics lyrics, {
   required Future<Map<String, String>> Function(
-      List<String> texts, void Function(int done, int total)? onProgress)
-      batch,
+    List<String> texts,
+    void Function(int done, int total)? onProgress,
+  )
+  batch,
   void Function(int done, int total)? onProgress,
 }) async {
   final texts = translatableTexts(lyrics);
@@ -71,7 +73,10 @@ Future<LyricTranslationResult> translateLyrics(
     // 整批失败要如实带出来：静默返回空 map 的话，UI 会显示"已翻译 0 行"，
     // 看起来像字幕本来就没内容，而不是网络/端点出问题。
     return LyricTranslationResult(
-        map: const {}, attempted: texts.length, error: '$e');
+      map: const {},
+      attempted: texts.length,
+      error: '$e',
+    );
   }
 }
 

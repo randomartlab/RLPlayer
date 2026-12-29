@@ -1,281 +1,254 @@
-/// 作品操作条（详情页：标记进度五态 + 我的评分 + 收藏 + 喜欢，2026-09-03）。
-///
-/// 数据模型对齐 kikoeru/kikoflu 服务端 /api/review 协议：
-/// - 状态 progress：marked(想听)/listening(在听)/listened(听过)/replay(回味)/postponed(搁置)
-/// - 本地 work_status 表作缓存与离线兜底；已登录时写 one 站 review 同步
-/// - 收藏 = one 站 favourites（服务端）；喜欢 = 本机 local_likes（独立双轨）
-library;
-
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-
 import '../providers/library_provider.dart';
 import '../providers/mirror_provider.dart';
-import '../providers/online_provider.dart';
-import '../utils/ui_tokens.dart';
+import '../providers/review_provider.dart';
 import 'account_playlist_sheet.dart';
 
 enum WorkStatus { none, marked, listening, listened, replay, postponed }
 
-const Map<WorkStatus, String> _statusLabels = {
-  WorkStatus.none: '',
-  WorkStatus.marked: '想听',
-  WorkStatus.listening: '在听',
-  WorkStatus.listened: '听过',
-  WorkStatus.replay: '回味',
-  WorkStatus.postponed: '搁置',
-};
-
-const Map<WorkStatus, IconData> _statusIcons = {
-  WorkStatus.none: Icons.clear,
-  WorkStatus.marked: Icons.headphones_outlined,
-  WorkStatus.listening: Icons.play_circle_outline,
-  WorkStatus.listened: Icons.task_alt,
-  WorkStatus.replay: Icons.replay_circle_filled_outlined,
-  WorkStatus.postponed: Icons.snooze_outlined,
+const _labels = <String?, String>{
+  null: '未标记',
+  'marked': '想听',
+  'listening': '在听',
+  'listened': '听过',
+  'replay': '回味',
+  'postponed': '搁置',
 };
 
 class WorkStatusBar extends StatefulWidget {
-  const WorkStatusBar({super.key, required this.rjCode, this.workTitle});
-
+  const WorkStatusBar({
+    super.key,
+    required this.rjCode,
+    this.workTitle,
+    this.serverWorkId,
+  });
   final String rjCode;
-
-  /// 用于本机喜欢存储的标题（缺省用 rjCode）。
   final String? workTitle;
-
+  final int? serverWorkId;
   @override
   State<WorkStatusBar> createState() => _WorkStatusBarState();
 }
 
 class _WorkStatusBarState extends State<WorkStatusBar> {
-  WorkStatus _status = WorkStatus.none;
-  int? _rating;
-  bool _liked = false;
-
+  String? _session;
+  int? get _id =>
+      widget.serverWorkId ??
+      (widget.rjCode.toUpperCase().startsWith('RJ')
+          ? int.tryParse(widget.rjCode.substring(2))
+          : null);
   @override
-  void initState() {
-    super.initState();
-    _load();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final session =
+        '${context.watch<MirrorProvider>().accountKey}|${widget.rjCode}|$_id';
+    if (_session == session) return;
+    _session = session;
+    unawaited(
+      context
+          .read<ReviewProvider>()
+          .load(widget.rjCode, _id)
+          .catchError((Object _) {}),
+    );
   }
 
-  Future<void> _load() async {
-    final library = context.read<LibraryProvider>();
-    final db = library.database;
-    if (db == null) return;
-    final row = await db.getWorkStatus(widget.rjCode);
-    final liked = library.isLiked(widget.rjCode);
-    if (mounted) {
-      setState(() {
-        if (row != null) {
-          _status = WorkStatus.values.firstWhere(
-            (s) => s.name == row['status'],
-            orElse: () => WorkStatus.none,
-          );
-          _rating = row['rating'] as int?;
-        }
-        _liked = liked;
-      });
-    }
-  }
-
-  int? get _numeric =>
-      int.tryParse(widget.rjCode.replaceFirst(
-          RegExp(r'^(RJ|BJ|VJ)', caseSensitive: false), ''));
-
-  /// 本地落库 + 站端同步（best-effort）。
-  Future<void> _persist({required bool remove}) async {
-    final library = context.read<LibraryProvider>();
-    final db = library.database;
-    if (db == null) return;
-    if (remove) {
-      await db.clearWorkStatus(widget.rjCode);
-    } else {
-      await db.setWorkStatus(
-        widget.rjCode,
-        _status == WorkStatus.none ? 'none' : _status.name,
-        rating: _rating,
-      );
-    }
-    final mirror = context.read<MirrorProvider>();
-    final id = _numeric;
-    if (id == null) return;
-    if (!mirror.hasAnyLogin) return; // 离线：仅本地缓存。
+  Future<void> _edit() async {
+    final reviews = context.read<ReviewProvider>();
+    final owner = context.read<MirrorProvider>().accountKey;
     try {
-      final ok = remove
-          ? await mirror.deleteReview(id)
-          : await mirror.saveReviewProgress(
-              id,
-              progress: _status == WorkStatus.none ? null : _status.name,
-              rating: _rating,
-            );
-      if (!mounted) return;
-      if (ok) {
-        // 同步成功后作废详情缓存：否则最长 24 小时里该作品仍显示旧标记/评分。
-        try {
-          context.read<OnlineProvider>().invalidateDetailCache(id);
-        } catch (_) {
-          // 本地详情页可能没有在线 Provider（纯本地场景），忽略。
-        }
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(remove ? '已清除（已同步）' : '已同步到账号'),
-            duration: const Duration(seconds: 2)));
-      }
+      await reviews.load(widget.rjCode, _id, force: true);
     } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('同步到服务器失败，已保存在本机'),
-          duration: Duration(seconds: 3)));
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('未能读取账号评价，请检查网络后重试，避免覆盖原有内容')),
+        );
+      return;
     }
-  }
-
-  Future<void> _setStatus(WorkStatus status) async {
-    final next = _status == status ? WorkStatus.none : status;
-    setState(() => _status = next);
-    await _persist(remove: next == WorkStatus.none);
-  }
-
-  Future<void> _setRating(int rating) async {
-    setState(() => _rating = rating);
-    await _persist(remove: false);
-  }
-
-  Future<void> _clearAll() async {
-    final library = context.read<LibraryProvider>();
-    final db = library.database;
-    if (db == null) return;
-    await db.clearWorkStatus(widget.rjCode);
-    if (mounted) setState(() {
-      _status = WorkStatus.none;
-      _rating = null;
-    });
-    await _persist(remove: true);
-  }
-
-  Future<void> _toggleLike() async {
-    final library = context.read<LibraryProvider>();
-    setState(() => _liked = !_liked);
-    await library.toggleLike(widget.rjCode,
-        widget.workTitle ?? widget.rjCode);
+    if (!mounted) return;
+    final current = reviews.review(widget.rjCode, _id);
+    var progress = current.progress;
+    var rating = current.rating;
+    final text = TextEditingController(text: current.text);
+    final value = await showDialog<WorkReview>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialog) => AlertDialog(
+          title: const Text('我的评价与进度'),
+          scrollable: true,
+          content: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  widget.workTitle ?? widget.rjCode,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 18),
+                Text('聆听进度', style: Theme.of(ctx).textTheme.labelLarge),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final e in _labels.entries)
+                      ChoiceChip(
+                        label: Text(e.value),
+                        selected: progress == e.key,
+                        onSelected: (_) => setDialog(() => progress = e.key),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Text('我的评分', style: Theme.of(ctx).textTheme.labelLarge),
+                Wrap(
+                  children: [
+                    for (var i = 1; i <= 5; i++)
+                      IconButton(
+                        tooltip: '$i 星',
+                        onPressed: () => setDialog(() => rating = i),
+                        icon: Icon(
+                          i <= (rating ?? 0)
+                              ? Icons.star_rounded
+                              : Icons.star_outline_rounded,
+                          color: Theme.of(ctx).colorScheme.primary,
+                        ),
+                      ),
+                    TextButton(
+                      onPressed: () => setDialog(() => rating = null),
+                      child: const Text('清除评分'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: text,
+                  minLines: 2,
+                  maxLines: 5,
+                  maxLength: 4000,
+                  decoration: const InputDecoration(
+                    labelText: '我的评语',
+                    hintText: '记录这次聆听感受',
+                  ),
+                ),
+                Text(
+                  context.read<MirrorProvider>().hasAnyLogin
+                      ? '保存到账号；网络异常时留在本机等待同步'
+                      : '当前保存到本机，登录后可编辑并同步到账号',
+                  style: Theme.of(ctx).textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(
+                ctx,
+                WorkReview(
+                  progress: progress,
+                  rating: rating,
+                  text: text.text.trim(),
+                ),
+              ),
+              child: const Text('保存'),
+            ),
+          ],
+        ),
+      ),
+    );
+    // The route animation may still be using the field's controller.
+    if (value == null || !mounted) return;
+    if (owner != context.read<MirrorProvider>().accountKey) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('账号已切换，请重新打开评价后编辑')));
+      return;
+    }
+    try {
+      await reviews.save(widget.rjCode, _id, value);
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('评价尚未完整保存，请检查存储空间后重试')));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final mirror = context.watch<MirrorProvider>();
     final library = context.watch<LibraryProvider>();
-    final numeric = _numeric;
-    _liked = library.isLiked(widget.rjCode); // 全局保持同步
-
-    Widget statusChip(WorkStatus status) {
-      final selected = _status == status;
-      return FilterChip(
-        avatar: Icon(_statusIcons[status],
-            size: 15,
-            color: selected ? scheme.onPrimary : scheme.onSurfaceVariant),
-        label: Text(_statusLabels[status]!, style: const TextStyle(fontSize: 12)),
-        selected: selected,
-        onSelected: (_) => _setStatus(status),
-        visualDensity: VisualDensity.compact,
-        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      );
-    }
-
+    final reviews = context.watch<ReviewProvider>();
+    final value = reviews.review(widget.rjCode, _id);
+    final liked = library.isLiked(widget.rjCode);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: UiSpacing.xSmall),
+      padding: const EdgeInsets.symmetric(vertical: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Wrap(
-            spacing: UiSpacing.small,
-            runSpacing: UiSpacing.xSmall,
+            spacing: 8,
+            runSpacing: 4,
             children: [
-              // asmr.one 收藏（服务端书签，需登录）。
-              // 本机喜欢（独立双轨）。
-              Tooltip(
-                message: '喜欢：仅保存在本机，不依赖账号',
-                child: ActionChip(
-                avatar: Icon(
-                  _liked ? Icons.favorite : Icons.favorite_border,
-                  size: 15,
-                  color: _liked ? Colors.pinkAccent : scheme.onSurfaceVariant,
-                ),
-                label: Text(_liked ? '喜欢' : '喜欢',
-                    style: const TextStyle(fontSize: 12)),
-                onPressed: _toggleLike,
-                visualDensity: VisualDensity.compact,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-              ),
-              statusChip(WorkStatus.marked),
-              statusChip(WorkStatus.listening),
-              statusChip(WorkStatus.listened),
-              statusChip(WorkStatus.replay),
-              statusChip(WorkStatus.postponed),
-              // 我的评分（1-5，点击递增 5→清空）。
               ActionChip(
                 avatar: Icon(
-                  _rating != null ? Icons.star : Icons.star_outline,
-                  size: 15,
-                  color:
-                      _rating != null ? Colors.amber : scheme.onSurfaceVariant,
+                  liked
+                      ? Icons.favorite_rounded
+                      : Icons.favorite_border_rounded,
+                  size: 17,
                 ),
-                label: Text(_rating != null ? '$_rating 星' : '评分',
-                    style: const TextStyle(fontSize: 12)),
-                onPressed: () async {
-                  final next = (_rating ?? 0) >= 5 ? null : (_rating ?? 0) + 1;
-                  if (next == null) {
-                    final library = context.read<LibraryProvider>();
-                    await library.database?.clearWorkStatus(widget.rjCode);
-                    if (mounted) setState(() {
-                      _rating = null;
-                      _status = WorkStatus.none;
-                    });
-                  } else {
-                    await _setRating(next);
-                  }
-                },
-                visualDensity: VisualDensity.compact,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                label: Text(liked ? '已喜欢' : '喜欢'),
+                onPressed: () => library.toggleLike(
+                  widget.rjCode,
+                  widget.workTitle ?? widget.rjCode,
+                ),
               ),
-              if (_status != WorkStatus.none || _rating != null)
+              ActionChip(
+                avatar: const Icon(Icons.bookmark_border_rounded, size: 17),
+                label: Text(
+                  value.progress == null
+                      ? '聆听进度'
+                      : _labels[value.progress] ?? '聆听进度',
+                ),
+                onPressed: _edit,
+              ),
+              ActionChip(
+                avatar: const Icon(Icons.star_outline_rounded, size: 17),
+                label: Text(value.rating == null ? '评价' : '${value.rating} 星'),
+                onPressed: _edit,
+              ),
+              if (_id != null)
                 ActionChip(
-                  avatar: Icon(Icons.delete_outline,
-                      size: 15, color: scheme.onSurfaceVariant),
-                  label: const Text('清除标记', style: TextStyle(fontSize: 12)),
-                  onPressed: _clearAll,
-                  visualDensity: VisualDensity.compact,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  avatar: const Icon(Icons.playlist_add_rounded, size: 17),
+                  label: const Text('歌单'),
+                  onPressed: () => showAccountPlaylistSheet(
+                    context,
+                    workId: widget.rjCode,
+                    serverWorkId: _id,
+                    workTitle: widget.workTitle ?? widget.rjCode,
+                  ),
                 ),
             ],
           ),
-          if (numeric != null)
+          if (value.text.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 4),
-              child: Wrap(
-                spacing: UiSpacing.medium,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: () => showAccountPlaylistSheet(
-                      context,
-                      workId: '$numeric',
-                      workTitle: widget.workTitle ?? widget.rjCode,
-                    ),
-                    icon: const Icon(Icons.playlist_add, size: 14),
-                    label: const Text('账号播放列表',
-                        style: TextStyle(fontSize: 12)),
-                    style: OutlinedButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 4)),
-                  ),
-                  Text(mirror.hasAnyLogin
-                      ? '想听=账号书签·状态/评分/歌单同步账号'
-                      : '登录后想听/状态/评分/歌单将同步账号',
-                      style: TextStyle(
-                          fontSize: 10, color: scheme.onSurfaceVariant)),
-                ],
+              child: Text(
+                value.text,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
+            ),
+          if (value.pending)
+            TextButton.icon(
+              icon: const Icon(Icons.sync, size: 16),
+              label: Text(value.error ?? '等待同步 · 点此重试'),
+              onPressed: () => reviews.retry(widget.rjCode, _id),
             ),
         ],
       ),

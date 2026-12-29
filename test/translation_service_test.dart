@@ -19,8 +19,7 @@ void main() {
     test('长文本分句必须按顺序全部拼接（只取第一段会截断评论/字幕）', () {
       const body =
           '[[["第一句话。","First sentence. ",null,null,3],["第二句话。","Second sentence. ",null,null,3],["第三个。","Third one.",null,null,3]],null,"en"]';
-      expect(
-          TranslationService.parseGtx(body), '第一句话。第二句话。第三个。');
+      expect(TranslationService.parseGtx(body), '第一句话。第二句话。第三个。');
     });
 
     test('带换行的多行评论保留分段结构', () {
@@ -30,15 +29,19 @@ void main() {
     });
 
     test('gtx 空壳 [null,null,""] 返回 null（缺 dt=t 就是这个形状）', () {
-      expect(TranslationService.parseGtx('[null,null,"",null,null,null,null,[]]'),
-          isNull);
+      expect(
+        TranslationService.parseGtx('[null,null,"",null,null,null,null,[]]'),
+        isNull,
+      );
     });
 
     test('反爬验证页 HTML 返回 null，不抛异常', () {
       expect(
-          TranslationService.parseGtx(
-              '<HTML><HEAD><TITLE>302 Moved</TITLE></HEAD></HTML>'),
-          isNull);
+        TranslationService.parseGtx(
+          '<HTML><HEAD><TITLE>302 Moved</TITLE></HEAD></HTML>',
+        ),
+        isNull,
+      );
     });
 
     test('空数组 / 非法 JSON / 空串都返回 null', () {
@@ -53,8 +56,10 @@ void main() {
     });
 
     test('只有空白结果按 null 处理（避免把空格当译文显示）', () {
-      expect(TranslationService.parseGtx('[[["   ","src",null]],null,"en"]'),
-          isNull);
+      expect(
+        TranslationService.parseGtx('[[["   ","src",null]],null,"en"]'),
+        isNull,
+      );
     });
   });
 
@@ -77,8 +82,7 @@ void main() {
 
     test('日文假名标题要送翻译（用户明确要求译日文文件名）', () {
       expect(TranslationService.isMostlyChinese('日本語のタイトル'), isFalse);
-      expect(
-          TranslationService.isMostlyChinese('サークル名 作品タイトル 第01話'), isFalse);
+      expect(TranslationService.isMostlyChinese('サークル名 作品タイトル 第01話'), isFalse);
     });
 
     test('英文标题要送翻译', () {
@@ -101,8 +105,7 @@ void main() {
     });
 
     test('中文文本 → skip 且原样返回', () async {
-      final (tag, payload) =
-          await TranslationService.attemptOne('已经是中文的一句');
+      final (tag, payload) = await TranslationService.attemptOne('已经是中文的一句');
       expect(tag, TranslationService.skipTag);
       expect(payload, '已经是中文的一句');
     });

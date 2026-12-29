@@ -25,7 +25,8 @@ class Lyrics {
     // 同时支持 `[mm:ss.xx]` 与 `[hh:mm:ss.xx]`（后者在导出的歌词文件里很常见，
     // 此前正则不认，整份歌词会被判为"解析不出"）。
     final timestampRegex = RegExp(
-        r'\[(\d{1,3}):(\d{1,2})(?::(\d{1,2}))?(?:[.:](\d{1,3}))?\]');
+      r'\[(\d{1,3}):(\d{1,2})(?::(\d{1,2}))?(?:[.:](\d{1,3}))?\]',
+    );
     final enhancedRegex = RegExp(r'<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>');
 
     for (final rawLine in content.split(RegExp(r'\r?\n'))) {
@@ -112,9 +113,7 @@ class Lyrics {
   /// 用户看到的是"调完轴头几句字幕没了"却没有任何解释。
   int droppedByShift(Duration offset) {
     if (!offset.isNegative) return 0;
-    return lines
-        .where((line) => (line.timestamp + offset).isNegative)
-        .length;
+    return lines.where((line) => (line.timestamp + offset).isNegative).length;
   }
 
   /// 导出为 LRC 文本（调轴结果落盘用，T-B01）。
@@ -157,11 +156,13 @@ class Lyrics {
       ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
     for (final line in sorted) {
       buffer.writeln('[${_stamp(line.timestamp)}]${line.text}');
-      final translated = translation[line.text] ?? translation[line.text.trim()];
+      final translated =
+          translation[line.text] ?? translation[line.text.trim()];
       if (translated != null && translated.trim() != line.text.trim()) {
         buffer.writeln(
-            '[${_stamp(line.timestamp + const Duration(milliseconds: 10))}]'
-            '$translated');
+          '[${_stamp(line.timestamp + const Duration(milliseconds: 10))}]'
+          '$translated',
+        );
       }
     }
     return buffer.toString();

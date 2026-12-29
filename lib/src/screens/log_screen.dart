@@ -38,7 +38,8 @@ class _LogScreenState extends State<LogScreen> {
     super.dispose();
   }
 
-  static Color _levelColor(LogLevel level, ColorScheme scheme) => switch (level) {
+  static Color _levelColor(LogLevel level, ColorScheme scheme) =>
+      switch (level) {
         LogLevel.debug => scheme.onSurfaceVariant,
         LogLevel.info => scheme.primary,
         LogLevel.warn => Colors.orange.shade800,
@@ -51,8 +52,9 @@ class _LogScreenState extends State<LogScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-          content: Text('已复制 ${entries.length} 行日志'),
-          duration: const Duration(seconds: 2)),
+        content: Text('已复制 ${entries.length} 行日志'),
+        duration: const Duration(seconds: 2),
+      ),
     );
   }
 
@@ -60,7 +62,9 @@ class _LogScreenState extends State<LogScreen> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final all = AppLog.instance.query(
-        keyword: _search.text, minLevel: _minLevel);
+      keyword: _search.text,
+      minLevel: _minLevel,
+    );
     final reversed = all.reversed.toList();
 
     return Scaffold(
@@ -68,9 +72,22 @@ class _LogScreenState extends State<LogScreen> {
         title: Text('应用内日志（${all.length}/${AppLog.instance.entries.length}）'),
         actions: [
           IconButton(
+            tooltip: '复制完整诊断',
+            icon: const Icon(Icons.bug_report_outlined),
+            onPressed: () async {
+              await Clipboard.setData(
+                ClipboardData(text: AppLog.instance.exportDiagnostics()),
+              );
+              if (context.mounted)
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('已复制完整诊断（含设备、堆栈，凭据已隐藏）')),
+                );
+            },
+          ),
+          IconButton(
             tooltip: '复制全部',
             icon: const Icon(Icons.copy_all),
-            onPressed: all.isEmpty ? null : () => _copyAll(reversed),
+            onPressed: all.isEmpty ? null : () => _copyAll(all),
           ),
           IconButton(
             tooltip: '清空',
@@ -112,8 +129,7 @@ class _LogScreenState extends State<LogScreen> {
                     child: ChoiceChip(
                       label: Text(entry.value),
                       selected: _minLevel == entry.key,
-                      onSelected: (_) =>
-                          setState(() => _minLevel = entry.key),
+                      onSelected: (_) => setState(() => _minLevel = entry.key),
                     ),
                   ),
               ],
@@ -122,9 +138,10 @@ class _LogScreenState extends State<LogScreen> {
           Expanded(
             child: reversed.isEmpty
                 ? Center(
-                    child: Text('暂无日志',
-                        style: UiTextStyles.supporting
-                            .copyWith(color: scheme.onSurfaceVariant)),
+                    child: Text(
+                      '暂无日志',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
                   )
                 : ListView.builder(
                     itemCount: reversed.length,
@@ -132,8 +149,9 @@ class _LogScreenState extends State<LogScreen> {
                       final entry = reversed[index];
                       return Padding(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: UiSpacing.medium,
-                            vertical: 2),
+                          horizontal: UiSpacing.medium,
+                          vertical: 2,
+                        ),
                         child: SelectableText(
                           entry.line,
                           style: TextStyle(

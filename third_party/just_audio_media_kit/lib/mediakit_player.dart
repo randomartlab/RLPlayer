@@ -1,6 +1,8 @@
 library just_audio_media_kit;
 
 import 'dart:async';
+import 'dart:io';
+import 'package:flutter/services.dart';
 
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:just_audio_platform_interface/just_audio_platform_interface.dart';
@@ -30,7 +32,19 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   final _readyCompleter = Completer<void>();
 
   /// Completes when the player is ready
-  Future<void> ready() => _readyCompleter.future;
+  Future<void> ready() async {
+    await _readyCompleter.future;
+    if (Platform.isMacOS) {
+      // Subtitles are parsed by RLPlayer. The audio-only mpv build cannot
+      // render sidecars, and its file cache is unnecessary for local audio.
+      await setProperty(_player, 'sub-auto', 'no');
+      await setProperty(_player, 'cache-on-disk', 'no');
+      final proxy = JustAudioMediaKit.httpProxy;
+      if (proxy != null && proxy.isNotEmpty) {
+        await setProperty(_player, 'http-proxy', proxy);
+      }
+    }
+  }
 
   static final _logger = Logger('MediaKitPlayer');
 
@@ -67,6 +81,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
       title: JustAudioMediaKit.title,
       bufferSize: JustAudioMediaKit.bufferSize,
       logLevel: JustAudioMediaKit.mpvLogLevel,
+      osc: Platform.isMacOS,
       ready: () => _readyCompleter.complete(),
     ));
 
@@ -83,6 +98,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
           _setPosition = null;
         }
         _updateDuration(duration);
+        _finishPausedLoad();
         _updatePlaybackEvent();
       }),
       _player.stream.position.listen((position) {
@@ -157,6 +173,10 @@ class MediaKitPlayer extends AudioPlayerPlatform {
           _errorCode = kErrorCode;
           _errorMessage = error;
           _updatePlaybackEvent();
+          final pending = _loadCompleter;
+          if (pending != null && !pending.isCompleted) {
+            pending.completeError(PlatformException(code: '1', message: error));
+          }
         }
         _logger.severe('ERROR OCCURRED: $error');
       }),
@@ -183,6 +203,21 @@ class MediaKitPlayer extends AudioPlayerPlatform {
         print("MPV: [${event.level}] ${event.prefix}: ${event.text}");
       }),
     ];
+  }
+
+  void _finishPausedLoad() {
+    final pending = _loadCompleter;
+    if (_mediaOpened &&
+        _duration != null &&
+        _duration! > Duration.zero &&
+        pending != null &&
+        !pending.isCompleted) {
+      // Paused local files can report duration without a buffering transition.
+      // Waiting for buffering=false would deadlock just_audio's load().
+      _processingState = ProcessingStateMessage.ready;
+      pending.complete(_duration);
+      _updatePlaybackEvent();
+    }
   }
 
   void _updateDuration(Duration duration) {
@@ -237,7 +272,10 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   Future<LoadResponse> load(LoadRequest request) async {
     _logger.finest('load(${request.toMap()})');
     _mediaOpened = false;
-    _loadCompleter = Completer();
+    final pending = Completer<Duration?>();
+    _loadCompleter = pending;
+    // Attach the error handler before mpv can send an asynchronous open error.
+    final loaded = pending.future.timeout(const Duration(seconds: 30));
     _currentIndex = request.initialIndex ?? 0;
     _bufferedPosition = Duration.zero;
     _position = Duration.zero;
@@ -262,13 +300,19 @@ class MediaKitPlayer extends AudioPlayerPlatform {
       await _player.open(playable, play: _playing);
     }
     _mediaOpened = true;
+    _updateDuration(_player.state.duration);
 
     if (request.initialPosition != null) {
       _setPosition = _position = request.initialPosition!;
+      if (_player.state.duration > Duration.zero) {
+        await _player.seek(request.initialPosition!);
+        _setPosition = null;
+      }
     }
+    _finishPausedLoad();
 
     _updatePlaybackEvent();
-    final duration = await _loadCompleter?.future;
+    final duration = await loaded;
     return LoadResponse(duration: duration);
   }
 

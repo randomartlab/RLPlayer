@@ -6,6 +6,10 @@ KikoFlu 像素级复刻的本地播放安卓音乐播放器。
 - 视觉依据：`../UI设计规范-KikoFlu像素级复刻.md`（v1.0）
 - 复刻参考源码：`../kikoflu-analysis/`（KikoFlu v3.8.2 克隆，只读）
 
+## macOS 本机版
+
+当前 macOS 迁移与构建入口见 [MACOS.md](MACOS.md)。执行 `bash tool/build-macos.sh` 生成 Release 应用；原 Android 构建命令继续有效。
+
 ## 开发环境（2026-09-01 搭建）
 
 | 组件 | 位置 / 版本 |
@@ -48,8 +52,8 @@ flutter test                  # 中文路径下正常
 - `providers/ui_settings_provider.dart`：导航样式（经典 58dp / 液态玻璃胶囊）+ 玻璃强度/模糊模式
 - `screens/main_screen.dart`：四 Tab IndexedStack 保活 + PageStorageBucket + 横屏 NavigationRail
 - `widgets/main_bottom_navigation_bar.dart`：经典 + 液态玻璃（Android BackdropFilter 降级，PRD §3.3 参数）
-- `widgets/mini_player.dart`：72/88dp、48 封面 r8、4dp 进度条、Dismissible 下滑关闭、
-  Hero 封面、400ms 自定义路由转场
+- `widgets/compact_playback_bar.dart`：全局唯一播放条，展开显示曲名与下一首，收起保留播放和展开操作。
+  播放器入口统一；Android 保留系统预测返回过渡。
 - `screens/audio_player_screen.dart`：大封面 0.4 屏高 r16、点按切歌词、长按沉浸模式、
   横屏 2:3 分栏、进度 seek、快进快退 10s
 - `widgets/player/lyric_view.dart` + `models/lyric.dart`：LRC 解析（多时间戳/增强格式）

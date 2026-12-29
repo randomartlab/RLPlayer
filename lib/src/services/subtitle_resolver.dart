@@ -7,6 +7,7 @@
 library;
 
 import 'subtitle_library_service.dart';
+import 'work_identity.dart';
 
 /// 字幕来源。顺序即语义优先级（在 [resolveSubtitle] 里按开关重排中间两级）。
 enum SubtitleOrigin {
@@ -68,7 +69,14 @@ ResolvedSubtitle resolveSubtitle({
   String? sidecarPath,
   bool libraryFirst = true,
   String? remoteUrl,
+  String? workKey,
 }) {
+  if (workKey != null) {
+    final key = canonicalWorkKey(workKey);
+    libraryEntries = libraryEntries
+        .where((e) => key != null && canonicalWorkKey(e.workKey) == key)
+        .toList();
+  }
   if (manualPath != null && manualPath.isNotEmpty) {
     return ResolvedSubtitle(
       origin: SubtitleOrigin.manual,
@@ -101,6 +109,9 @@ ResolvedSubtitle resolveSubtitle({
         path: sidecarPath,
         displayName: _basename(sidecarPath),
       );
+    }
+    if (remoteUrl != null && remoteUrl.isNotEmpty) {
+      return ResolvedSubtitle(origin: SubtitleOrigin.remoteUrl, url: remoteUrl);
     }
     fromLibrary = matchLibraryEntryFor(audioName, libraryEntries);
     if (fromLibrary != null) {

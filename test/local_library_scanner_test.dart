@@ -15,12 +15,22 @@ void main() {
     await tempDir.delete(recursive: true);
   });
 
+  test(
+    'unavailable scan root reports failure instead of publishing an empty library',
+    () async {
+      await expectLater(
+        LocalLibraryScanner().scanRoots(['${tempDir.path}/unmounted']),
+        throwsA(isA<FileSystemException>()),
+      );
+    },
+  );
+
   File makeFile(String path, [String content = 'x']) {
     final file = File('${tempDir.path}/$path');
     file.parent.createSync(recursive: true);
     final isImage = RegExp(
-            r'\.(png|jpg|jpeg|webp|gif|bmp|avif)[\s\S]*')
-        .hasMatch(path.toLowerCase());
+      r'\.(png|jpg|jpeg|webp|gif|bmp|avif)[\s\S]*',
+    ).hasMatch(path.toLowerCase());
     if (isImage) {
       // 图片写真魔数（封面魔数校验 2026-09-02）。
       final magic = path.toLowerCase().endsWith('.png')
@@ -88,14 +98,48 @@ void main() {
     final work = works.single;
     expect(work.hasLyric, isTrue);
     expect(work.hasSubtitle, isTrue);
-    final track1 = work.nodes
-        .firstWhere((n) => !n.isDirectory && n.name == '01.mp3');
+    final track1 = work.nodes.firstWhere(
+      (n) => !n.isDirectory && n.name == '01.mp3',
+    );
     expect(track1.lyricPath, isNotNull);
     expect(track1.subtitlePath, isNotNull);
-    final track2 = work.nodes
-        .firstWhere((n) => !n.isDirectory && n.name == '02.mp3');
+    final track2 = work.nodes.firstWhere(
+      (n) => !n.isDirectory && n.name == '02.mp3',
+    );
     expect(track2.lyricPath, isNull);
   });
+
+  test(
+    'double-extension captions and unique caption subfolders associate without crossing duplicate discs',
+    () async {
+      makeFile('RJ111111/Audio/01.mp3');
+      makeFile('RJ111111/Audio/02.mp3');
+      makeFile('RJ111111/Audio/01.mp3.lrc', '[00:00.00]first');
+      makeFile('RJ111111/Captions/02.zh-CN.lrc', '[00:00.00]second');
+      makeFile('RJ111111/A/intro.mp3');
+      makeFile('RJ111111/B/intro.mp3');
+      makeFile('RJ111111/A/intro.mp3.lrc', '[00:00.00]A');
+      final work = (await LocalLibraryScanner().scanRoots([
+        tempDir.path,
+      ])).single;
+      expect(
+        work.nodes
+            .firstWhere((n) => n.relativePath == 'Audio/01.mp3')
+            .lyricPath,
+        endsWith('01.mp3.lrc'),
+      );
+      expect(
+        work.nodes
+            .firstWhere((n) => n.relativePath == 'Audio/02.mp3')
+            .lyricPath,
+        endsWith('02.zh-CN.lrc'),
+      );
+      expect(
+        work.nodes.firstWhere((n) => n.relativePath == 'B/intro.mp3').lyricPath,
+        isNull,
+      );
+    },
+  );
 
   test('子目录文件树还原 + 自然排序', () async {
     makeFile('RJ222222/disc1/track2.mp3');
@@ -107,11 +151,14 @@ void main() {
 
     final nodes = works.single.nodes;
     // 目录在前，自然排序 track2 < track10。
-    final disc1Index =
-        nodes.indexWhere((n) => n.isDirectory && n.name == 'disc1');
+    final disc1Index = nodes.indexWhere(
+      (n) => n.isDirectory && n.name == 'disc1',
+    );
     expect(disc1Index, greaterThanOrEqualTo(0));
-    final names =
-        nodes.where((n) => !n.isDirectory).map((n) => n.name).toList();
+    final names = nodes
+        .where((n) => !n.isDirectory)
+        .map((n) => n.name)
+        .toList();
     expect(names.indexOf('track2.mp3'), lessThan(names.indexOf('track10.mp3')));
   });
 

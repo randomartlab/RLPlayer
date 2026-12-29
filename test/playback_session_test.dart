@@ -32,23 +32,25 @@ void main() {
       expect(restored.queue[0].title, '第一轨');
     });
 
-    test('rjCode 一起落盘（T-A11：冷启动恢复后播放页还得能标记进度）',
-        () async {
+    test('rjCode 一起落盘（T-A11：冷启动恢复后播放页还得能标记进度）', () async {
       // 丢了这一字段的话，"杀掉进程重开 → 点标记"会发现没作品号可写，
       // 只能弹「未识别 RJ 号」，而队列看起来一切正常。
       final store = PlaybackSessionStore();
-      await store.save(PlaybackSnapshot(
-        queue: const [
-          AudioTrack(
+      await store.save(
+        PlaybackSnapshot(
+          queue: const [
+            AudioTrack(
               id: 'RJ2-a',
               title: '第一轨',
               source: '/sdcard/a.flac',
-              rjCode: 'RJ1234567'),
-        ],
-        index: 0,
-        positionMs: 10,
-        ownerKey: 'local',
-      ));
+              rjCode: 'RJ1234567',
+            ),
+          ],
+          index: 0,
+          positionMs: 10,
+          ownerKey: 'local',
+        ),
+      );
       final restored = await store.load();
       expect(restored!.queue.single.rjCode, 'RJ1234567');
     });
@@ -73,26 +75,30 @@ void main() {
 
     test('在线流会话归属键独立，恢复不会混进本地队列', () async {
       final store = PlaybackSessionStore();
-      await store.save(PlaybackSnapshot(
-        queue: const [
-          AudioTrack(id: 'w1', title: '在线', source: 'https://x/y.mp3'),
-        ],
-        index: 0,
-        positionMs: 10,
-        ownerKey: 'online',
-      ));
+      await store.save(
+        PlaybackSnapshot(
+          queue: const [
+            AudioTrack(id: 'w1', title: '在线', source: 'https://x/y.mp3'),
+          ],
+          index: 0,
+          positionMs: 10,
+          ownerKey: 'online',
+        ),
+      );
       final restored = await store.load();
       expect(restored!.ownerKey, 'online');
     });
 
     test('clear 之后 load 返回 null（自然播完/主动停止不留会话）', () async {
       final store = PlaybackSessionStore();
-      await store.save(PlaybackSnapshot(
-        queue: const [AudioTrack(id: 'a', title: 't', source: '/x')],
-        index: 0,
-        positionMs: 1,
-        ownerKey: 'local',
-      ));
+      await store.save(
+        PlaybackSnapshot(
+          queue: const [AudioTrack(id: 'a', title: 't', source: '/x')],
+          index: 0,
+          positionMs: 1,
+          ownerKey: 'local',
+        ),
+      );
       await store.clear();
       expect(await store.load(), isNull);
     });
@@ -107,8 +113,11 @@ void main() {
 
     test('空队列不落恢复价值（queue 为空 → null）', () async {
       SharedPreferences.setMockInitialValues({
-        'playback_session_v1':
-            jsonEncode({'queue': <String>[], 'index': 0, 'positionMs': 0}),
+        'playback_session_v1': jsonEncode({
+          'queue': <String>[],
+          'index': 0,
+          'positionMs': 0,
+        }),
       });
       final store = PlaybackSessionStore();
       expect(await store.load(), isNull);
@@ -118,15 +127,17 @@ void main() {
       final store = PlaybackSessionStore();
       final writes = [
         PlaybackSnapshot(
-            queue: const [AudioTrack(id: 'A', title: 'A', source: '/a')],
-            index: 0,
-            positionMs: 100,
-            ownerKey: 'local'),
+          queue: const [AudioTrack(id: 'A', title: 'A', source: '/a')],
+          index: 0,
+          positionMs: 100,
+          ownerKey: 'local',
+        ),
         PlaybackSnapshot(
-            queue: const [AudioTrack(id: 'B', title: 'B', source: '/b')],
-            index: 2,
-            positionMs: 200,
-            ownerKey: 'local'),
+          queue: const [AudioTrack(id: 'B', title: 'B', source: '/b')],
+          index: 2,
+          positionMs: 200,
+          ownerKey: 'local',
+        ),
       ];
       await Future.wait(writes.map(store.save));
       final restored = await store.load();

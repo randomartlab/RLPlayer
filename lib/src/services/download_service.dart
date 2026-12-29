@@ -1,13 +1,15 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
-
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
-
 import '../models/online_models.dart';
+import 'online_file_paths.dart';
+import 'work_identity.dart';
+import 'resumable_download.dart';
 
-/// 下载任务状态（M12 下载管理）。
 enum DownloadStatus { queued, running, completed, failed, cancelled }
 
 class DownloadTask {
@@ -17,237 +19,522 @@ class DownloadTask {
     required this.fileName,
     required this.url,
     required this.relativePath,
+    required this.rootPath,
+    required this.workCode,
+    this.expectedSize,
+    this.nodeHash,
     this.status = DownloadStatus.queued,
     this.progress = 0,
     this.error,
+    this.digest,
+    this.modifiedMicros,
+    this.headers = const {},
   });
-
   final int workId;
-  final String workTitle;
-
-  /// 单文件名（含相对路径结构）。
-  final String fileName;
-
-  /// 下载 URL。
-  final String url;
-
-  /// 作品目录内相对路径（还原文件树结构）。
-  final String relativePath;
-
+  final String workTitle, fileName, url, relativePath, rootPath, workCode;
+  final int? expectedSize;
+  final Map<String, String> headers;
+  final String? nodeHash;
   DownloadStatus status;
-  double progress; // 0~1（无 Content-Length 时保持 0，由 receivedBytes 展示）
+  double progress;
   int receivedBytes = 0;
-  String? error;
-
-  String get workDirName => 'RJ${workId.toString().padLeft(6, '0')}';
+  String? error, digest;
+  int? modifiedMicros;
+  String get workDirName => workCode;
+  Map<String, dynamic> toJson() => {
+    'workId': workId,
+    'workTitle': workTitle,
+    'fileName': fileName,
+    'url': url,
+    'headers': headers,
+    'relativePath': relativePath,
+    'rootPath': rootPath,
+    'workCode': workCode,
+    'expectedSize': expectedSize,
+    'nodeHash': nodeHash,
+    'status': status.name,
+    'digest': digest,
+    'modifiedMicros': modifiedMicros,
+    'receivedBytes': receivedBytes,
+  };
+  factory DownloadTask.fromJson(Map<String, dynamic> j) => DownloadTask(
+    workId: j['workId'] as int,
+    workTitle: j['workTitle'] as String,
+    fileName: j['fileName'] as String,
+    url: j['url'] as String,
+    relativePath: safeDownloadPath(j['relativePath'] as String),
+    rootPath: j['rootPath'] as String,
+    workCode: j['workCode'] as String,
+    headers: Map<String, String>.from(j['headers'] as Map? ?? {}),
+    expectedSize: j['expectedSize'] as int?,
+    nodeHash: j['nodeHash'] as String?,
+    status: DownloadStatus.values.byName(j['status'] as String),
+    digest: j['digest'] as String?,
+    modifiedMicros: j['modifiedMicros'] as int?,
+  )..receivedBytes = (j['receivedBytes'] as int?) ?? 0;
 }
 
-/// 下载服务（M12：队列 + 并发限制 + 进度；断点续传 M3 后续补齐）。
-///
-/// 下载目录 = 本地扫描根目录下的 downloads/（PRD §5.12 模块互通），
-/// 完成后由调用方触发 M8 增量扫描入库（下载即入库）。
+class DownloadWork {
+  DownloadWork({
+    required this.id,
+    required this.rootPath,
+    required this.metadata,
+    required this.paths,
+    this.localWorkId,
+    this.importError,
+  });
+  final int id;
+  final String rootPath;
+  final Map<String, dynamic> metadata;
+  final Set<String> paths;
+  int? localWorkId;
+  String? importError;
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'rootPath': rootPath,
+    'metadata': metadata,
+    'paths': paths.toList(),
+    'localWorkId': localWorkId,
+  };
+}
+
+/// Durable file queue. A work is published only after all expected files pass
+/// validation, metadata is atomically written and the targeted DB import succeeds.
 class DownloadService {
-  DownloadService({required this.downloadRoot});
-
-  /// 下载根目录（<扫描根目录>/downloads）；跟随扫描根目录变化（main.dart 同步）。
-  String downloadRoot;
-
-  final Dio _dio = Dio();
-
-  /// 同时下载文件数。
-  static const int maxConcurrent = 3;
+  DownloadService({required this.downloadRoot, Dio? client})
+    : _dio =
+          client ??
+          Dio(
+            BaseOptions(
+              connectTimeout: const Duration(seconds: 20),
+              receiveTimeout: const Duration(seconds: 60),
+            ),
+          );
+  final String downloadRoot;
+  final Dio _dio;
+  static const maxConcurrent = 2;
+  bool playbackActive = false;
+  void setPlaybackActive(bool value) {
+    if (playbackActive == value) return;
+    playbackActive = value;
+    scheduleMicrotask(_pump);
+  }
 
   final List<DownloadTask> _queue = [];
+  final Map<int, DownloadWork> _works = {};
   final Map<DownloadTask, CancelToken> _running = {};
-  final _listeners = <VoidCallback>[];
-
+  final Set<int> _publishing = {};
+  final List<VoidCallback> _listeners = [];
+  bool _closed = false;
+  Future<void> _writes = Future.value();
+  Future<void>? _initialization;
+  Future<int> Function(String path, String root)? onWorkReady;
+  Future<int?> Function(String path)? findLocalWorkId;
   List<DownloadTask> get tasks => List.unmodifiable(_queue);
-  int get activeCount =>
-      _queue.where((t) => t.status == DownloadStatus.running).length;
-
+  List<DownloadWork> get works => List.unmodifiable(_works.values);
+  DownloadWork? workFor(int id) => _works[id];
+  int get activeCount => _running.length;
+  bool get isIdle =>
+      _running.isEmpty &&
+      !_queue.any((t) => t.status == DownloadStatus.queued) &&
+      _publishing.isEmpty;
+  String workRoot(DownloadTask task) => task.rootPath;
+  Set<int> completedWorkIds() => _works.values
+      .where((w) => w.localWorkId != null)
+      .map((w) => w.id)
+      .toSet();
   void addListener(VoidCallback listener) => _listeners.add(listener);
   void removeListener(VoidCallback listener) => _listeners.remove(listener);
-
   void _notify() {
-    for (final listener in _listeners) {
-      listener();
+    if (!_closed)
+      for (final listener in List<VoidCallback>.of(_listeners)) {
+        listener();
+      }
+  }
+
+  File get _state => File(p.join(downloadRoot, '.rlplayer-downloads.json'));
+
+  Future<void> initialize() =>
+      _initialization ??= _restore().catchError((Object e) {
+        _initialization = null;
+        throw e;
+      });
+  Future<void> _restore() async {
+    _queue.clear();
+    _works.clear();
+    await Directory(downloadRoot).create(recursive: true);
+    if (await _state.exists()) {
+      final data =
+          jsonDecode(await _state.readAsString()) as Map<String, dynamic>;
+      for (final value in (data['works'] as List? ?? [])) {
+        final j = Map<String, dynamic>.from(value as Map);
+        final root = j['rootPath'] as String;
+        if (!p.isWithin(downloadRoot, root))
+          throw const FormatException('下载记录目录异常');
+        final w = DownloadWork(
+          id: j['id'] as int,
+          rootPath: root,
+          metadata: Map<String, dynamic>.from(j['metadata'] as Map),
+          paths: (j['paths'] as List)
+              .cast<String>()
+              .map(safeDownloadPath)
+              .toSet(),
+          localWorkId: j['localWorkId'] as int?,
+        );
+        _works[w.id] = w;
+      }
+      for (final value in (data['tasks'] as List? ?? [])) {
+        final task = DownloadTask.fromJson(
+          Map<String, dynamic>.from(value as Map),
+        );
+        if (!p.isWithin(downloadRoot, task.rootPath))
+          throw const FormatException('下载文件目录异常');
+        if (task.status == DownloadStatus.running)
+          task.status = DownloadStatus.queued;
+        if (task.status == DownloadStatus.completed) {
+          final target = File(p.join(task.rootPath, task.relativePath));
+          if (!await target.exists() ||
+              await target.length() != task.receivedBytes ||
+              task.digest == null ||
+              (task.modifiedMicros !=
+                      (await target.stat()).modified.microsecondsSinceEpoch &&
+                  (await sha256.bind(target.openRead()).first).toString() !=
+                      task.digest)) {
+            task.status = DownloadStatus.queued;
+            _works[task.workId]?.localWorkId = null;
+          }
+        }
+        _queue.add(task);
+      }
+    }
+    if (onWorkReady != null) {
+      for (final work in _works.values.where((w) => w.localWorkId != null)) {
+        try {
+          work.localWorkId =
+              await findLocalWorkId?.call(work.rootPath) ??
+              await onWorkReady!(work.rootPath, downloadRoot);
+        } catch (_) {
+          work.localWorkId = null;
+          work.importError = '本地作品暂不可读，请重试入库';
+        }
+      }
+    }
+    _notify();
+    _pump();
+    for (final id in _works.keys) {
+      unawaited(_publish(id));
     }
   }
 
-  String workRoot(DownloadTask task) =>
-      p.join(downloadRoot, task.workDirName);
+  Future<void> _save() {
+    final snapshot = jsonEncode({
+      'version': 1,
+      'works': _works.values.map((w) => w.toJson()).toList(),
+      'tasks': _queue.map((t) => t.toJson()).toList(),
+    });
+    final operation = _writes.catchError((Object _) {}).then((_) async {
+      final temp = File('${_state.path}.tmp');
+      await temp.writeAsString(snapshot, flush: true);
+      await temp.rename(_state.path);
+    });
+    _writes = operation;
+    return operation;
+  }
 
-  /// 入队整个作品的全部音轨文件（保留文件树相对路径结构）。
-  void enqueueWork(OnlineWork work, List<OnlineFileNode> audioNodes,
-      String Function(OnlineFileNode) urlOf) {
-    for (final node in audioNodes) {
-      enqueueFile(work, node, urlOf(node));
+  static Future<void> _atomicJson(String path, Object value) async {
+    final file = File('$path.tmp');
+    await file.writeAsString(jsonEncode(value), flush: true);
+    await file.rename(path);
+  }
+
+  Future<void> enqueueWork(
+    OnlineWork work,
+    List<OnlineFileNode> tree,
+    String Function(OnlineFileNode) urlOf, {
+    String? coverUrl,
+    Map<String, String> Function(String url)? headersOf,
+  }) async {
+    await initialize();
+    if (_works[work.id]?.localWorkId != null &&
+        await File(p.join(_works[work.id]!.rootPath, 'metadata.json')).exists())
+      return;
+    final paths = onlineFilePaths(tree);
+    if (!paths.keys.any((n) => n.isAudio)) throw StateError('作品没有可下载的音频');
+    final code = canonicalWorkKey(work.sourceId ?? work.rjCode) ?? work.rjCode;
+    final root = p.join(downloadRoot, '${code}_${work.id}');
+    final pathSet = <String>{};
+    final tasks = <DownloadTask>[];
+    for (final e in paths.entries) {
+      if (e.key.isFolder) continue;
+      final relative = e.value;
+      if (relative.toLowerCase() == 'metadata.json')
+        continue; // Managed metadata owns this name.
+      if (!pathSet.add(relative)) throw StateError('作品内存在重复文件路径：$relative');
+      final node = e.key;
+      tasks.add(
+        DownloadTask(
+          workId: work.id,
+          workTitle: work.title,
+          fileName: node.title,
+          url: urlOf(node),
+          headers: headersOf?.call(urlOf(node)) ?? const {},
+          relativePath: relative,
+          rootPath: root,
+          workCode: code,
+          expectedSize: node.size,
+          nodeHash: node.hash,
+        ),
+      );
     }
+    if (coverUrl != null &&
+        !paths.values.any(
+          (v) => RegExp(
+            r'\.(jpg|jpeg|png|webp)$',
+            caseSensitive: false,
+          ).hasMatch(v),
+        )) {
+      pathSet.add('cover.jpg');
+      tasks.add(
+        DownloadTask(
+          workId: work.id,
+          workTitle: work.title,
+          fileName: 'cover.jpg',
+          url: coverUrl,
+          headers: headersOf?.call(coverUrl) ?? const {},
+          relativePath: 'cover.jpg',
+          rootPath: root,
+          workCode: code,
+        ),
+      );
+    }
+    if (_works.containsKey(work.id) &&
+        _queue.any(
+          (t) =>
+              t.workId == work.id &&
+              (t.status == DownloadStatus.running ||
+                  t.status == DownloadStatus.queued),
+        ))
+      return;
+    // Enqueue the complete snapshot before allowing the first file to start.
+    await Directory(root).create(recursive: true);
+    await File(
+      p.join(root, '.rlplayer-incomplete'),
+    ).writeAsString('downloading', flush: true);
+    final existing = {
+      for (final t in _queue.where((t) => t.workId == work.id))
+        t.relativePath: t,
+    };
+    _queue.removeWhere((t) => t.workId == work.id);
+    for (final task in tasks) {
+      final old = existing[task.relativePath];
+      if (old?.status == DownloadStatus.completed &&
+          old?.expectedSize == task.expectedSize &&
+          old?.nodeHash == task.nodeHash) {
+        task.digest = old!.digest;
+        task.modifiedMicros = old.modifiedMicros;
+        task.receivedBytes = old.receivedBytes;
+      }
+      _queue.add(task); // Revalidates reusable files before marking completed.
+    }
+    _works[work.id] = DownloadWork(
+      id: work.id,
+      rootPath: root,
+      paths: pathSet,
+      metadata: {
+        'id': work.id,
+        'source_id': code,
+        'title': work.title,
+        'circle': {'name': work.circleName},
+        'vas': work.vas.map((v) => {'name': v}).toList(),
+        'tags': work.tags.map((v) => {'name': v}).toList(),
+        'nsfw': work.nsfw,
+        'rlplayer': {'work_id': work.id, 'source_id': code, 'complete': true},
+      },
+    );
+    await _save();
+    _notify();
     _pump();
   }
 
-  void enqueueFile(OnlineWork work, OnlineFileNode node, String url) {
-    // 去重：同作品同路径。
-    final exists = _queue.any((t) =>
-        t.workId == work.id && t.relativePath == node.title);
-    if (exists) return;
-
-    _queue.add(DownloadTask(
-      workId: work.id,
-      workTitle: work.title,
-      fileName: node.title,
-      url: url,
-      relativePath: node.title,
-    ));
-    _notify();
-  }
-
   void cancel(DownloadTask task) {
-    if (task.status == DownloadStatus.running) {
-      _running[task]?.cancel();
-    }
+    _running[task]?.cancel();
     task.status = DownloadStatus.cancelled;
+    unawaited(_save().catchError((Object _) {}));
     _notify();
+    _pump();
   }
 
   void remove(DownloadTask task) {
-    cancel(task);
+    if (_works[task.workId]?.localWorkId == null) {
+      cancel(task);
+      return;
+    }
     _queue.remove(task);
+    unawaited(_save().catchError((Object _) {}));
     _notify();
   }
 
   void clearFinished() {
-    _queue.removeWhere((t) =>
-        t.status == DownloadStatus.completed ||
-        t.status == DownloadStatus.cancelled ||
-        t.status == DownloadStatus.failed);
+    _queue.removeWhere(
+      (t) =>
+          t.status == DownloadStatus.completed &&
+          _works[t.workId]?.localWorkId != null,
+    );
+    unawaited(_save().catchError((Object _) {}));
     _notify();
   }
 
-  /// 驱动队列：启动排队任务直至并发上限。
+  Future<void> retry(DownloadTask task) async {
+    if (_running.containsKey(task)) return;
+    task.status = DownloadStatus.queued;
+    task.error = null;
+    await _save();
+    _notify();
+    _pump();
+  }
+
+  Future<void> retryImport(int id) => _publish(id);
   void _pump() {
-    final waiting = _queue
-        .where((t) => t.status == DownloadStatus.queued)
-        .toList(growable: false);
-    for (final task in waiting) {
-      if (activeCount >= maxConcurrent) break;
-      _start(task);
+    if (_closed) return;
+    for (final task
+        in _queue.where((t) => t.status == DownloadStatus.queued).toList()) {
+      if (_running.length >= (playbackActive ? 1 : maxConcurrent)) break;
+      unawaited(_start(task));
     }
   }
 
   Future<void> _start(DownloadTask task) async {
+    final cancel = CancelToken();
+    _running[task] = cancel;
     task.status = DownloadStatus.running;
-    task.progress = 0;
     task.error = null;
+    task.progress = 0;
     _notify();
-
-    final target = p.join(workRoot(task), task.relativePath);
-    await Directory(p.dirname(target)).create(recursive: true);
-
-    // 幂等：目标已存在且非空 → 视为已下载（此前注释写了"跳过"但没实现，
-    // 实际每次都重新拉一遍并覆写）。
-    final existing = File(target);
-    if (await existing.exists() && await existing.length() > 0) {
-      task.status = DownloadStatus.completed;
-      task.progress = 1;
-      debugPrint('[Download] 已存在，跳过: ${task.workDirName}/${task.relativePath}');
-      _notify();
-      _pump();
-      return;
-    }
-
-    // 原子落盘：先写 `<目标>.part`，校验通过后 rename。
-    // 旧实现直写目标路径 + `validateStatus < 500`，于是 404 的错误页 HTML
-    // 会被当成音频写进本地库 → 入库后播放才炸（静默腐坏，最难查的那种）。
-    final partFile = File('$target.part');
-    if (await partFile.exists()) {
-      await partFile.delete(); // 上次中断的半截文件
-    }
-
-    final cancelToken = CancelToken();
-    _running[task] = cancelToken;
-    var lastNotifyAt = DateTime.fromMillisecondsSinceEpoch(0);
-
+    final target = File(p.join(task.rootPath, task.relativePath));
+    final part = File('${target.path}.part');
     try {
-      final response = await _dio.download(
-        task.url,
-        partFile.path,
-        cancelToken: cancelToken,
-        options: Options(
-          // 只接受 2xx；其余一律失败，不落任何内容到库。
-          validateStatus: (status) => status != null && status >= 200 && status < 300,
-        ),
-        onReceiveProgress: (received, total) {
-          task.receivedBytes = received;
-          if (total > 0) task.progress = received / total;
-          // 进度回调节流 500ms：旧实现每个 chunk 都 notifyListeners，
-          // 并发下载时下载页/迷你条整树反复重建。
-          final now = DateTime.now();
-          if (now.difference(lastNotifyAt).inMilliseconds >= 500) {
-            lastNotifyAt = now;
-            _notify();
-          }
-        },
-      );
-
-      // 大小校验：Content-Length 与实到字节必须一致，否则是截断。
-      final declared = int.tryParse(
-              response.headers.value(Headers.contentLengthHeader) ?? '') ??
-          0;
-      final actual = await partFile.length();
-      if (actual == 0) {
-        throw StateError('下载内容为空');
+      await target.parent.create(recursive: true);
+      if (cancel.isCancelled) return;
+      var reused = false;
+      if (task.digest != null && await target.exists()) {
+        final actual = await target.length();
+        reused =
+            actual == task.receivedBytes &&
+            (task.expectedSize == null ||
+                task.expectedSize! <= 0 ||
+                actual == task.expectedSize) &&
+            (await sha256.bind(target.openRead()).first).toString() ==
+                task.digest;
       }
-      if (declared > 0 && actual != declared) {
-        throw StateError('大小不符：声明 $declared，实到 $actual');
+      if (!reused) {
+        var lastNotify = DateTime.fromMillisecondsSinceEpoch(0);
+        final size = await ResumableDownload(_dio).fetch(
+          task.url,
+          part,
+          headers: task.headers,
+          expectedSize: task.expectedSize,
+          cancelToken: cancel,
+          onProgress: (received, total) {
+            task.receivedBytes = received;
+            if (total > 0) task.progress = received / total;
+            final now = DateTime.now();
+            if (now.difference(lastNotify).inMilliseconds > 500) {
+              lastNotify = now;
+              _notify();
+            }
+          },
+        );
+        if (cancel.isCancelled) return;
+        task.digest = (await sha256.bind(part.openRead()).first).toString();
+        await part.rename(target.path);
+        task.receivedBytes = size;
       }
-      if (declared <= 0) {
-        debugPrint('[Download] 无 Content-Length，跳过大小校验: ${task.fileName}');
-      }
-
-      await partFile.rename(target); // 校验通过才"可见"
-      task.receivedBytes = actual;
+      if (cancel.isCancelled) return;
+      task.modifiedMicros =
+          (await target.stat()).modified.microsecondsSinceEpoch;
       task.status = DownloadStatus.completed;
       task.progress = 1;
-      debugPrint('[Download] 完成: ${task.workDirName}/${task.relativePath} ($actual 字节)');
+      await _save();
     } on DioException catch (e) {
-      if (CancelToken.isCancel(e)) {
-        task.status = DownloadStatus.cancelled;
-      } else {
-        task.status = DownloadStatus.failed;
-        task.error = e.message ?? e.toString();
-        debugPrint('[Download] 失败: ${task.fileName} $e');
-      }
-      _deletePartQuietly(partFile);
-    } catch (e) {
+      task.status = cancel.isCancelled
+          ? DownloadStatus.cancelled
+          : DownloadStatus.failed;
+      task.error = e.response?.statusCode == null
+          ? '连接中断，请重试'
+          : '服务器返回 ${e.response?.statusCode}，请重试';
+    } catch (_) {
       task.status = DownloadStatus.failed;
-      task.error = e.toString();
-      debugPrint('[Download] 落盘校验失败: ${task.fileName} $e');
-      _deletePartQuietly(partFile);
+      task.error = '保存或校验文件失败，请检查存储空间后重试';
     } finally {
+      // Keep partial bytes and their server validator for a safe retry.
       _running.remove(task);
+      try {
+        await _save();
+      } catch (_) {
+        task.status = DownloadStatus.failed;
+        task.error = '下载记录未能保存，请检查存储空间';
+      }
       _notify();
       _pump();
+      await _publish(task.workId);
     }
   }
 
-  static void _deletePartQuietly(File file) {
+  Future<void> _publish(int id) async {
+    final work = _works[id];
+    if (_closed ||
+        work == null ||
+        work.localWorkId != null ||
+        _publishing.contains(id))
+      return;
+    final tasks = _queue.where((t) => t.workId == id).toList();
+    if (tasks.length != work.paths.length ||
+        tasks.any((t) => t.status != DownloadStatus.completed))
+      return;
+    _publishing.add(id);
+    _notify();
     try {
-      if (file.existsSync()) file.deleteSync();
-    } catch (e) {
-      debugPrint('[Download] 临时文件清理失败（不阻塞）：$e');
+      for (final task in tasks) {
+        final file = File(p.join(work.rootPath, task.relativePath));
+        if (!await file.exists() || await file.length() != task.receivedBytes) {
+          task.status = DownloadStatus.failed;
+          task.error = '文件已变化或丢失，请重新下载';
+          throw StateError('文件已变化或丢失');
+        }
+      }
+      await _atomicJson(p.join(work.rootPath, 'metadata.json'), {
+        ...work.metadata,
+        'rlplayer_files': [
+          for (final t in tasks)
+            {
+              'path': t.relativePath,
+              'hash': t.nodeHash,
+              'sha256': t.digest,
+              'size': t.receivedBytes,
+            },
+        ],
+      });
+      final marker = File(p.join(work.rootPath, '.rlplayer-incomplete'));
+      if (await marker.exists()) await marker.delete();
+      final callback = onWorkReady;
+      if (callback == null) throw StateError('本地库尚未就绪');
+      work.localWorkId = await callback(work.rootPath, downloadRoot);
+      work.importError = null;
+      await _save();
+    } catch (_) {
+      work.importError = '文件已保存，入库尚未完成；点此重试';
+    } finally {
+      _publishing.remove(id);
+      _notify();
     }
   }
 
-  /// 是否有任务正在下载（完成全部后调用方触发入库扫描）。
-  bool get isIdle => activeCount == 0;
-
-  /// 全部队列完成后待入库的作品 ID 集合。
-  Set<int> completedWorkIds() => _queue
-      .where((t) => t.status == DownloadStatus.completed)
-      .map((t) => t.workId)
-      .toSet();
+  Future<void> close() async {
+    _closed = true;
+    for (final token in _running.values.toList()) {
+      token.cancel();
+    }
+    await _writes.catchError((Object _) {});
+    _listeners.clear();
+  }
 }
-
-/// 下载完成回调类型：触发 M8 增量扫描（下载即入库）。
-typedef OnQueueIdle = Future<void> Function(Set<int> completedWorkIds);

@@ -1,20 +1,16 @@
 import 'package:flutter/material.dart';
+import '../widgets/account_login_dialog.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/mirror_provider.dart';
 import '../utils/ui_tokens.dart';
 
-/// 镜像站点管理 + 登录页（PRD §5.10 服务器与账号分组 / 决策 1、2）。
-///
-/// - 镜像列表：内置 asmr.one + 自定义（增/删/启用）；手动测速展示延迟排序；
-/// - 自动选优开关（关闭 = 手动固定当前镜像）；
-/// - Token 登录 / 登出（flutter_secure_storage 加密存储）。
+/// 服务器与账号：备用源管理、作品源跟随开关及站点独立登录。
 class MirrorManagementScreen extends StatefulWidget {
   const MirrorManagementScreen({super.key});
 
   @override
-  State<MirrorManagementScreen> createState() =>
-      _MirrorManagementScreenState();
+  State<MirrorManagementScreen> createState() => _MirrorManagementScreenState();
 }
 
 class _MirrorManagementScreenState extends State<MirrorManagementScreen> {
@@ -30,129 +26,65 @@ class _MirrorManagementScreenState extends State<MirrorManagementScreen> {
   }
 
   Future<void> _addMirror() async {
-    final controller = TextEditingController();
+    final mirror = context.read<MirrorProvider>();
     final host = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('添加镜像实例'),
-        content: TextField(
-          controller: controller,
-          decoration: const InputDecoration(
-            hintText: '域名（如 api.example.com）',
-            labelText: '镜像地址',
-          ),
-          autofocus: true,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.of(context).pop(controller.text.trim()),
-            child: const Text('添加'),
-          ),
-        ],
-      ),
+      barrierDismissible: false,
+      builder: (_) => _AddSourceDialog(mirror: mirror),
     );
-    if (host == null || host.isEmpty || !mounted) return;
-    final mirror = context.read<MirrorProvider>();
-    final added = await mirror.addMirror(host);
-    if (!mounted) return;
+    if (host == null || !mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(added ? '已添加 $host' : '该镜像已存在'),
-        duration: const Duration(seconds: 2),
+        content: Text(
+          mirror.followSourceForWorks
+              ? '已添加并切换到 $host'
+              : '已添加并选中 $host；网络作品仍使用 ${mirror.worksHost}，开启跟随后即可切换',
+        ),
       ),
     );
   }
 
   Future<void> _showLoginDialog() async {
-    final nameController = TextEditingController();
-    final passwordController = TextEditingController();
-    final remember = ValueNotifier<bool>(false);
     final mirror = context.read<MirrorProvider>();
-
-    await showDialog<void>(
+    final host = mirror.activeHost;
+    final data = await showDialog<AccountLoginData>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text('登录 ${mirror.activeHost}'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nameController,
-              decoration: const InputDecoration(labelText: '用户名'),
-            ),
-            const SizedBox(height: UiSpacing.medium),
-            TextField(
-              controller: passwordController,
-              decoration: const InputDecoration(labelText: '密码'),
-              obscureText: true,
-            ),
-            // 记住账号 = 把用户名/密码一并存入加密存储，token 被服务端
-            // 判定过期后冷启动可自动重登（否则必须手动再登一次）。
-            ListenableBuilder(
-              listenable: remember,
-              builder: (context, _) => CheckboxListTile(
-                controlAffinity: ListTileControlAffinity.leading,
-                contentPadding: EdgeInsets.zero,
-                value: remember.value,
-                onChanged: (v) => remember.value = v ?? false,
-                title: const Text('记住账号（自动续登）'),
-                subtitle: const Text(
-                    '账号与密码存入本机加密存储；不勾选则只保持当前 token'),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              final messenger = ScaffoldMessenger.of(dialogContext);
-              final navigator = Navigator.of(dialogContext);
-              try {
-                final user = await mirror.login(
-                  nameController.text.trim(),
-                  passwordController.text,
-                  remember: remember.value,
-                );
-                navigator.pop();
-                final storeError = mirror.tokenStoreError;
-                messenger.showSnackBar(
-                  SnackBar(
-                    content: Text(storeError == null
-                        ? '登录成功：${user.name}'
-                        : '登录成功，但$storeError'),
-                    duration: Duration(seconds: storeError == null ? 2 : 6),
-                  ),
-                );
-              } catch (e) {
-                navigator.pop();
-                messenger.showSnackBar(
-                  SnackBar(
-                    content: Text('登录失败：$e'),
-                    duration: const Duration(seconds: 4),
-                  ),
-                );
-              }
-            },
-            child: const Text('登录'),
-          ),
-        ],
-      ),
+      builder: (_) => AccountLoginDialog(host: host),
     );
+    if (data == null || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    if (mirror.activeHost != host) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('选中站点已变化，请重新打开登录窗口')),
+      );
+      return;
+    }
+    try {
+      final user = await mirror.login(
+        data.name,
+        data.password,
+        remember: data.remember,
+      );
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            mirror.tokenStoreError == null
+                ? '已登录 $host：${user.name}'
+                : '已登录 $host，但${mirror.tokenStoreError}',
+          ),
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('登录失败：$e')));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final mirror = context.watch<MirrorProvider>();
     final scheme = Theme.of(context).colorScheme;
+    final selectedSiteLoggedIn =
+        mirror.currentUser != null && mirror.loginHost == mirror.activeHost;
 
     return Scaffold(
       appBar: AppBar(title: const Text('服务器与账号')),
@@ -168,58 +100,105 @@ class _MirrorManagementScreenState extends State<MirrorManagementScreen> {
                 children: [
                   Padding(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: UiSpacing.large),
-                    child: Text('账号',
-                        style: UiTextStyles.supporting
-                            .copyWith(color: scheme.onSurfaceVariant)),
+                      horizontal: UiSpacing.large,
+                    ),
+                    child: Text(
+                      '账号',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
                   ),
                   ListTile(
                     leading: CircleAvatar(
                       backgroundColor: scheme.primaryContainer,
                       child: Icon(
-                          mirror.currentUser != null
-                              ? Icons.person
-                              : Icons.person_outline,
-                          color: scheme.onPrimaryContainer),
+                        selectedSiteLoggedIn
+                            ? Icons.person
+                            : Icons.person_outline,
+                        color: scheme.onPrimaryContainer,
+                      ),
                     ),
-                    title: Text(mirror.currentUser != null
-                        ? mirror.currentUser!.name
-                        : '未登录（游客浏览）'),
-                    // 会话所在镜像与当前浏览镜像分开显示：
-                    // 自动测速会把浏览切到别的镜像，此前被误读成"掉登录"。
+                    title: Text(
+                      selectedSiteLoggedIn
+                          ? mirror.currentUser!.name
+                          : '选中站点未登录（游客浏览）',
+                    ),
                     subtitle: Text(
                       mirror.currentUser == null
-                          ? '当前浏览：${mirror.activeHost}'
-                          : '登录于 ${mirror.loginHost ?? mirror.activeHost}'
-                              '　·　当前浏览 ${mirror.activeHost}'
-                              '\n记住账号：'
-                              '${mirror.rememberedHosts.isNotEmpty ? '已记住（${mirror.rememberedHosts.join('、')}）' : '未勾选（token 过期需手动重登）'}',
-                      style: UiTextStyles.supporting,
+                          ? '登录将连接选中站点：${mirror.activeHost}'
+                          : '${selectedSiteLoggedIn ? '登录于' : '其他站点已有会话：'} '
+                                '${mirror.loginHost ?? mirror.activeHost}'
+                                '${selectedSiteLoggedIn ? '' : '\n选中站点需单独登录：${mirror.activeHost}'}'
+                                '\n记住账号：'
+                                '${mirror.rememberedHosts.isNotEmpty ? '已记住（${mirror.rememberedHosts.join('、')}）' : '未勾选（token 过期需手动重登）'}',
+                      style: Theme.of(context).textTheme.bodySmall,
                     ),
-                    isThreeLine: mirror.currentUser != null,
-                    trailing: mirror.currentUser != null
-                        ? TextButton(
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: UiSpacing.large,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '账号按站点独立登录，Token 不会跨站点复用。登录和账号操作不会改变已固定的作品源。',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: UiSpacing.small),
+                        if (selectedSiteLoggedIn)
+                          TextButton(
                             onPressed: () => mirror.logout(),
-                            child: const Text('登出'),
+                            child: const Text('登出选中站点'),
                           )
-                        : FilledButton.tonal(
+                        else
+                          FilledButton.tonal(
                             onPressed: _showLoginDialog,
-                            child: const Text('登录'),
+                            child: const Text('登录选中站点'),
                           ),
+                      ],
+                    ),
                   ),
                   if (mirror.tokenStoreError != null)
                     Padding(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: UiSpacing.large,
-                          vertical: UiSpacing.small),
+                        horizontal: UiSpacing.large,
+                        vertical: UiSpacing.small,
+                      ),
                       child: Text(
                         '⚠ ${mirror.tokenStoreError}',
-                        style: UiTextStyles.supporting
-                            .copyWith(color: scheme.error),
+                        style: Theme.of(
+                          context,
+                        ).textTheme.bodySmall?.copyWith(color: scheme.error),
                       ),
                     ),
                 ],
               ),
+            ),
+          ),
+          const SizedBox(height: UiSpacing.medium),
+
+          Card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SwitchListTile(
+                  title: const Text('网络作品跟随切换源'),
+                  subtitle: const Text(
+                    '默认开启：网络作品列表、搜索、详情、文件树及本地作品的网络资料随选中站点切换。'
+                    '\n关闭后保留关闭时的作品源，此后只切换账号站点；重新开启立即跟随选中站点。设置会在重启后保留。',
+                  ),
+                  value: mirror.followSourceForWorks,
+                  onChanged: (value) => mirror.setFollowSourceForWorks(value),
+                ),
+                ListTile(
+                  title: const Text('实际作品源'),
+                  subtitle: SelectableText(mirror.worksHost),
+                ),
+                ListTile(
+                  title: const Text('选中站点（账号登录）'),
+                  subtitle: SelectableText(mirror.activeHost),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: UiSpacing.medium),
@@ -233,37 +212,50 @@ class _MirrorManagementScreenState extends State<MirrorManagementScreen> {
                 children: [
                   Padding(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: UiSpacing.large),
-                    child: Row(
+                      horizontal: UiSpacing.large,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Text('镜像站点',
-                              style: UiTextStyles.supporting.copyWith(
-                                  color: scheme.onSurfaceVariant)),
+                        Text(
+                          '站点与备用源',
+                          style: Theme.of(context).textTheme.bodySmall,
                         ),
-                        TextButton.icon(
-                          onPressed: _testing ? null : _runSpeedTest,
-                          icon: _testing
-                              ? const SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(
-                                      strokeWidth: 2),
-                                )
-                              : const Icon(Icons.speed, size: 18),
-                          label: const Text('测速'),
+                        Wrap(
+                          spacing: UiSpacing.small,
+                          children: [
+                            TextButton.icon(
+                              onPressed: _testing ? null : _runSpeedTest,
+                              icon: _testing
+                                  ? const SizedBox(
+                                      width: 14,
+                                      height: 14,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(Icons.speed, size: 18),
+                              label: const Text('测速'),
+                            ),
+                            TextButton.icon(
+                              icon: const Icon(Icons.add, size: 20),
+                              label: const Text('添加备用源'),
+                              onPressed: _addMirror,
+                            ),
+                          ],
                         ),
-                        IconButton(
-                          icon: const Icon(Icons.add, size: 20),
-                          tooltip: '添加镜像',
-                          onPressed: _addMirror,
+                        Text(
+                          '点击整行选择并关闭自动选优。禁用源不参与测速，手动选择会重新启用。仅支持兼容 Kikoeru API 的服务器。',
+                          style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ],
                     ),
                   ),
                   SwitchListTile(
                     title: const Text('自动测速选优'),
-                    subtitle: const Text('冷启动与连续失败 3 次后自动切换到延迟最低镜像'),
+                    subtitle: const Text(
+                      '冷启动与连续失败 3 次后，在已启用的站点中选择低延迟源；作品是否跟随由上方开关决定',
+                    ),
                     value: mirror.autoSelect,
                     onChanged: (value) =>
                         mirror.pinMirror(value ? null : mirror.activeHost),
@@ -272,48 +264,58 @@ class _MirrorManagementScreenState extends State<MirrorManagementScreen> {
                     groupValue: mirror.activeHost,
                     onChanged: (host) {
                       if (host != null) {
-                        // 用户手动选镜像 = 关闭自动选优 + 固定（实机反馈：
-                        // 之前被 autoSelect 守卫挡住导致点不了）。
+                        // 手动选择固定账号站点，作品是否切换由跟随开关决定。
                         mirror.pinMirror(host);
                       }
                     },
                     child: Column(
                       children: [
                         for (final instance in mirror.mirrors)
-                          ListTile(
-                            dense: true,
-                            leading: Radio<String>(
-                              value: instance.host,
-                            ),
-                            title: Text(instance.label),
-                            subtitle: Text(
-                              instance.latencyMs != null
-                                  ? '${instance.host} · ${instance.latencyMs}ms'
-                                  : instance.host,
-                              style: UiTextStyles.supporting,
-                            ),
-                            isThreeLine: false,
-                            trailing: instance.host ==
-                                    MirrorProvider.defaultHost
-                                ? const Text('内置',
-                                    style: TextStyle(fontSize: 11))
-                                : Row(
-                                    mainAxisSize: MainAxisSize.min,
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              ListTile(
+                                leading: Radio<String>(value: instance.host),
+                                title: Text(instance.label),
+                                subtitle: Text(
+                                  '${instance.host}'
+                                  '${instance.latencyMs != null ? '\n${instance.latencyMs} ms' : ''}'
+                                  '${instance.enabled ? '' : '\n已禁用测速，点击可启用并选择'}'
+                                  '${instance.host == MirrorProvider.defaultHost ? '\n内置' : ''}',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                                onTap: () => mirror.pinMirror(instance.host),
+                              ),
+                              if (instance.host != MirrorProvider.defaultHost)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: UiSpacing.large,
+                                  ),
+                                  child: Wrap(
+                                    alignment: WrapAlignment.end,
+                                    spacing: UiSpacing.small,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
                                     children: [
+                                      const Text('参与测速'),
                                       Switch(
                                         value: instance.enabled,
-                                        onChanged: (v) => mirror
-                                            .setMirrorEnabled(
-                                                instance.host, v),
+                                        onChanged: (value) =>
+                                            mirror.setMirrorEnabled(
+                                              instance.host,
+                                              value,
+                                            ),
                                       ),
                                       IconButton(
-                                        icon: const Icon(Icons.delete_outline,
-                                            size: 20),
-                                        onPressed: () => mirror
-                                            .removeMirror(instance.host),
+                                        tooltip: '删除备用源',
+                                        icon: const Icon(Icons.delete_outline),
+                                        onPressed: () =>
+                                            mirror.removeMirror(instance.host),
                                       ),
                                     ],
                                   ),
+                                ),
+                            ],
                           ),
                       ],
                     ),
@@ -333,30 +335,180 @@ class _MirrorManagementScreenState extends State<MirrorManagementScreen> {
                 children: [
                   Padding(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: UiSpacing.large),
-                    child: Text('登录诊断',
-                        style: UiTextStyles.supporting
-                            .copyWith(color: scheme.onSurfaceVariant)),
+                      horizontal: UiSpacing.large,
+                    ),
+                    child: Text(
+                      '登录诊断',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
                   ),
                   if (mirror.authLog.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(
-                          horizontal: UiSpacing.large,
-                          vertical: UiSpacing.small),
-                      child: Text('本次启动暂无登录记录',
-                          style: UiTextStyles.supporting),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: UiSpacing.large,
+                        vertical: UiSpacing.small,
+                      ),
+                      child: Text(
+                        '本次启动暂无登录记录',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                     )
                   else
                     for (final line in mirror.authLog.reversed)
                       Padding(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: UiSpacing.large, vertical: 2),
-                        child: SelectableText(line,
-                            style: UiTextStyles.supporting),
+                          horizontal: UiSpacing.large,
+                          vertical: 2,
+                        ),
+                        child: SelectableText(
+                          line,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
                       ),
                 ],
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AddSourceDialog extends StatefulWidget {
+  const _AddSourceDialog({required this.mirror});
+
+  final MirrorProvider mirror;
+
+  @override
+  State<_AddSourceDialog> createState() => _AddSourceDialogState();
+}
+
+class _AddSourceDialogState extends State<_AddSourceDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _nameController = TextEditingController();
+  final _addressController = TextEditingController();
+  String? _addressError;
+  String? _submitError;
+  String? _addedHost;
+  bool _submitting = false;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _addressController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_submitting || !_formKey.currentState!.validate()) return;
+    setState(() {
+      _submitting = true;
+      _addressError = null;
+      _submitError = null;
+    });
+    try {
+      final mirror = widget.mirror;
+      if (_addedHost == null) {
+        final added = await mirror.addMirror(
+          _addressController.text.trim(),
+          label: _nameController.text.trim(),
+        );
+        if (!mounted) return;
+        if (!added) {
+          setState(() {
+            _addressError = '该地址已存在，请取消后点击列表中的对应源切换';
+          });
+          return;
+        }
+        _addedHost = mirror.mirrors.last.host;
+      }
+      await mirror.pinMirror(_addedHost!);
+      if (mounted) Navigator.of(context).pop(_addedHost);
+    } on FormatException catch (error) {
+      if (mounted) setState(() => _addressError = error.message);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _submitError = '添加或切换失败，请重试：$error');
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !_submitting,
+      child: AlertDialog(
+        scrollable: true,
+        title: const Text('添加备用源'),
+        content: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                '服务器必须兼容 Kikoeru API，无法接入任意网页。'
+                '\n接受域名或 HTTP(S) 根地址，可带端口；不要填写路径、查询参数、片段或账号密码。'
+                '\nasmr.one、asmr-100/200/300 的官方前台网址会自动识别为对应 API 地址，其他自建源请填写 API 根地址。',
+              ),
+              const SizedBox(height: UiSpacing.medium),
+              TextFormField(
+                controller: _nameController,
+                enabled: !_submitting && _addedHost == null,
+                decoration: const InputDecoration(labelText: '名称（可选）'),
+                textInputAction: TextInputAction.next,
+              ),
+              const SizedBox(height: UiSpacing.medium),
+              TextFormField(
+                controller: _addressController,
+                enabled: !_submitting && _addedHost == null,
+                autofocus: true,
+                keyboardType: TextInputType.url,
+                autocorrect: false,
+                enableSuggestions: false,
+                textInputAction: TextInputAction.done,
+                decoration: InputDecoration(
+                  labelText: 'API 地址（必填）',
+                  hintText: 'api.example.com 或 https://example.com:8080',
+                  errorText: _addressError,
+                  errorMaxLines: 6,
+                ),
+                validator: (value) =>
+                    value == null || value.trim().isEmpty ? '请输入 API 地址' : null,
+                onChanged: (_) {
+                  if (_addressError != null) {
+                    setState(() => _addressError = null);
+                  }
+                },
+                onFieldSubmitted: (_) => _submit(),
+              ),
+              if (!widget.mirror.followSourceForWorks) ...[
+                const SizedBox(height: UiSpacing.medium),
+                const Text(
+                  '作品跟随已关闭：添加并切换只选中账号站点。要让网络作品使用新源，请在返回后开启「网络作品跟随切换源」。',
+                ),
+              ],
+              if (_submitError != null) ...[
+                const SizedBox(height: UiSpacing.medium),
+                Text(
+                  _submitError!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: _submitting ? null : _submit,
+            child: Text(_submitting ? '正在添加并切换…' : '添加并切换'),
           ),
         ],
       ),

@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 
 import '../services/subtitle_formats.dart';
 import '../services/scan_rules.dart' show decodeTextWithFallback;
+import '../utils/theme.dart';
 import '../utils/ui_tokens.dart';
 import 'subtitle_load_actions.dart';
 
@@ -55,8 +56,11 @@ class _SubtitlePreviewScreenState extends State<SubtitlePreviewScreen> {
         final file = File(widget.source.filePath!);
         // 编码嗅探：UTF-8 / GBK / Shift-JIS 等（实机反馈 2026-09-02：
         // 部分本地字幕为 GBK 编码 readAsString 乱码/异常）。
+        if (await file.length() > 8 * 1024 * 1024)
+          throw StateError('字幕超过 8MiB 预览上限');
         final bytes = await file.readAsBytes();
-        content = decodeTextWithFallback(bytes) ??
+        content =
+            decodeTextWithFallback(bytes) ??
             utf8.decode(bytes, allowMalformed: true);
       }
       if (!mounted) return;
@@ -73,10 +77,12 @@ class _SubtitlePreviewScreenState extends State<SubtitlePreviewScreen> {
     final parsed = parseSubtitle(content);
     if (parsed != null && parsed.lines.isNotEmpty) {
       return parsed.lines
-          .map((l) => _PreviewLine(
-                timestamp: _formatDuration(l.timestamp),
-                text: l.text,
-              ))
+          .map(
+            (l) => _PreviewLine(
+              timestamp: _formatDuration(l.timestamp),
+              text: l.text,
+            ),
+          )
           .toList();
     }
     // LRC：[mm:ss.xx] 文本。
@@ -90,10 +96,7 @@ class _SubtitlePreviewScreenState extends State<SubtitlePreviewScreen> {
         final text = line.substring(match.end).trim();
         if (text.isEmpty) continue;
         final m = int.parse(match.group(1)!);
-        lines.add(_PreviewLine(
-          timestamp: '$m:${match.group(2)}',
-          text: text,
-        ));
+        lines.add(_PreviewLine(timestamp: '$m:${match.group(2)}', text: text));
       } else if (!line.startsWith('[')) {
         // 无时间轴的纯文本行也展示（保留原文预览价值）。
         lines.add(_PreviewLine(timestamp: null, text: line));
@@ -121,7 +124,14 @@ class _SubtitlePreviewScreenState extends State<SubtitlePreviewScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final timestampStyle = AppTypography.of(
+      context,
+    ).time.copyWith(color: scheme.primary);
+    final timestampWidth = MediaQuery.textScalerOf(
+      context,
+    ).scale(64).clamp(64.0, 128.0);
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.source.title ?? '字幕预览'),
@@ -144,56 +154,47 @@ class _SubtitlePreviewScreenState extends State<SubtitlePreviewScreen> {
           ? Center(
               child: Padding(
                 padding: const EdgeInsets.all(UiSpacing.large),
-                child: Text(_error!,
-                    style: TextStyle(color: scheme.error)),
+                child: Text(
+                  _error!,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: scheme.error,
+                  ),
+                ),
               ),
             )
           : _lines == null
-              ? const Center(child: CircularProgressIndicator())
-              : ListView.builder(
+          ? const Center(child: CircularProgressIndicator())
+          : ListView.builder(
+              padding: const EdgeInsets.symmetric(vertical: UiSpacing.medium),
+              itemCount: _lines!.length,
+              itemBuilder: (context, index) {
+                final line = _lines![index];
+                return Padding(
                   padding: const EdgeInsets.symmetric(
-                      vertical: UiSpacing.medium),
-                  itemCount: _lines!.length,
-                  itemBuilder: (context, index) {
-                    final line = _lines![index];
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: UiSpacing.large,
-                        vertical: UiSpacing.small,
+                    horizontal: UiSpacing.large,
+                    vertical: UiSpacing.small,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (line.timestamp != null) ...[
+                        SizedBox(
+                          width: timestampWidth,
+                          child: Text(line.timestamp!, style: timestampStyle),
+                        ),
+                        const SizedBox(width: UiSpacing.medium),
+                      ],
+                      Expanded(
+                        child: Text(
+                          line.text,
+                          style: theme.textTheme.bodyLarge,
+                        ),
                       ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (line.timestamp != null) ...[
-                            SizedBox(
-                              width: 64,
-                              child: Text(
-                                line.timestamp!,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures()
-                                  ],
-                                  color: scheme.primary,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: UiSpacing.medium),
-                          ],
-                          Expanded(
-                            child: Text(
-                              line.text,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodyLarge
-                                  ?.copyWith(height: 1.45),
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
+                    ],
+                  ),
+                );
+              },
+            ),
     );
   }
 }

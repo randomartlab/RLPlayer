@@ -42,10 +42,12 @@ class CopyableText extends StatelessWidget {
     // 就是这种场景，选中态反而让长按复制点不到）。
     final child = selectable
         ? SelectableText(text, style: style, maxLines: maxLines)
-        : Text(text,
+        : Text(
+            text,
             style: style,
             maxLines: maxLines,
-            overflow: overflow ?? TextOverflow.ellipsis);
+            overflow: overflow ?? TextOverflow.ellipsis,
+          );
     return GestureDetector(
       behavior: HitTestBehavior.deferToChild,
       onLongPress: () => _copy(context),
@@ -69,9 +71,11 @@ class CopyableText extends StatelessWidget {
   }
 
   void _show(BuildContext context, String message) {
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
-      content: Text(message, maxLines: 2, overflow: TextOverflow.ellipsis),
-      duration: const Duration(seconds: 2),
-    ));
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text(message, maxLines: 2, overflow: TextOverflow.ellipsis),
+        duration: const Duration(seconds: 2),
+      ),
+    );
   }
 }

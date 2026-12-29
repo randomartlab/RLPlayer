@@ -1,0 +1,282 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:developer' as developer;
+import 'dart:io';
+import 'dart:math';
+import 'dart:ui' show FramePhase;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:provider/provider.dart';
+
+import 'src/models/lyric.dart';
+import 'src/providers/player_lyric_settings.dart';
+import 'src/providers/ui_settings_provider.dart';
+import 'src/widgets/player/lyric_view.dart';
+
+const _cadence = 700;
+const _settle = Duration(milliseconds: 400);
+
+void main() {
+  final env = Platform.environment;
+  final automatic = env['LYRIC_AUTO'] == '1';
+  final lines = int.parse(env['LYRIC_LINES'] ?? '100');
+  final seeks = int.parse(env['LYRIC_SEEKS'] ?? '30');
+  final seed = int.parse(env['LYRIC_SEED'] ?? '16');
+  final step = int.parse(env['LYRIC_SEEK_MS'] ?? '50');
+  final hz = double.parse(env['LYRIC_HZ'] ?? '0');
+  if (![100, 1000, 5000].contains(lines) || seeks < 2 || step <= 0 || hz < 0) {
+    throw ArgumentError('LYRIC_LINES=100/1000/5000; seeks >= 2, interval > 0, refresh >= 0');
+  }
+  runApp(MultiProvider(
+    providers: [
+      ChangeNotifierProvider(create: (_) => UiSettingsProvider()),
+      ChangeNotifierProvider(create: (_) => PlayerLyricSettingsProvider()),
+    ],
+    child: MaterialApp(home: Fixture(
+      automatic: automatic,
+      lines: lines,
+      seeks: seeks,
+      seed: seed,
+      step: Duration(milliseconds: step),
+      refreshOverride: hz,
+    )),
+  ));
+}
+
+class Fixture extends StatefulWidget {
+  const Fixture({super.key, required this.automatic, required this.lines,
+    required this.seeks, required this.seed, required this.step,
+    required this.refreshOverride});
+
+  final bool automatic;
+  final int lines, seeks, seed;
+  final Duration step;
+  final double refreshOverride;
+
+  @override
+  State<Fixture> createState() => _FixtureState();
+}
+
+class _FixtureState extends State<Fixture> {
+  final _controller = LyricController();
+  final _seeks = StreamController<Duration>.broadcast(sync: true);
+  final _viewKey = GlobalKey();
+  final _times = <FrameTiming>[];
+  late int _lineCount = widget.lines;
+  bool _loaded = false;
+  bool _busy = false;
+  bool _reduceMotion = false;
+  bool _largeText = false;
+  String _status = 'Load lyrics to begin';
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.automatic) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        try {
+          await _load();
+          final ok = await _measure();
+          exit(ok ? 0 : 1);
+        } catch (error) {
+          _report({'event': 'error', 'error': '$error'});
+          exit(2);
+        }
+      });
+    }
+  }
+
+  Duration _timestamp(int index) => Duration(milliseconds: index * _cadence);
+  void _seek(int index) => _seeks.add(_timestamp(index));
+
+  void _report(Map<String, Object?> event) {
+    stdout.writeln('LYRIC_FIXTURE ${jsonEncode(event)}');
+  }
+
+  void _receiveTimings(List<FrameTiming> batch) => _times.addAll(batch);
+
+  Future<void> _load() async {
+    final beforeRss = ProcessInfo.currentRss;
+    final lines = List.generate(_lineCount, (index) {
+      final extra = List.filled(index % 4, ' 夜の音、慢慢远去。').join();
+      return LyricLine(timestamp: _timestamp(index), text: '第 $index 行$extra');
+    }, growable: false);
+    _controller.lyrics = Lyrics(lines: lines);
+    _controller.setTranslation({
+      for (var i = 0; i < lines.length; i++)
+        lines[i].text: '${lines[i].text}\nLine $i — ${List.filled(i % 5 + 1, 'Listen to the distant rain.').join(' ')}',
+    });
+    final start = developer.Timeline.now;
+    setState(() {
+      _loaded = true;
+      _status = '$_lineCount lines';
+    });
+    await SchedulerBinding.instance.endOfFrame;
+    if (!mounted) return;
+    final viewport = _viewKey.currentContext?.findRenderObject();
+    if (viewport is! RenderBox || !viewport.hasSize) throw StateError('No laid-out lyric view');
+    final display = View.of(context).display;
+    _report({
+      'event': 'mount',
+      'pid': pid,
+      'platform': Platform.operatingSystem,
+      'lines': _lineCount,
+      'viewportWidth': viewport.size.width,
+      'viewportHeight': viewport.size.height,
+      'devicePixelRatio': display.devicePixelRatio,
+      'deviceRefreshHz': display.refreshRate,
+      'mountToEndOfFrameUs': developer.Timeline.now - start,
+      'preFixtureRssBytes': beforeRss,
+      'firstLayoutRssBytes': ProcessInfo.currentRss,
+    });
+  }
+
+  Map<String, Object?> _alignment(int target) {
+    final root = _viewKey.currentContext;
+    final lyrics = _controller.lyrics;
+    if (root is! Element || lyrics == null) return {'aligned': false, 'error': 'lyric view absent'};
+    final text = _controller.displayText(lyrics.lines[target].text);
+    RenderBox? row;
+    void visit(Element element) {
+      if (row != null) return;
+      final widget = element.widget;
+      if (widget is Text && widget.data == text) {
+        final box = element.findRenderObject();
+        if (box is RenderBox && box.hasSize && box.attached) row = box;
+      }
+      if (row == null) element.visitChildren(visit);
+    }
+    root.visitChildren(visit);
+    final box = row;
+    final viewport = box == null ? null : RenderAbstractViewport.maybeOf(box);
+    if (box == null || viewport is! RenderBox) return {'aligned': false, 'error': 'target not rendered'};
+    final viewportBox = viewport as RenderBox;
+    final center = box.localToGlobal(box.size.center(Offset.zero), ancestor: viewportBox).dy;
+    final delta = center - viewportBox.size.height / 2;
+    return {
+      'aligned': center >= 0 && center <= viewportBox.size.height && delta.abs() <= box.size.height,
+      'centerErrorDp': delta,
+      'renderedRowHeightDp': box.size.height,
+    };
+  }
+
+  Future<bool> _measure() async {
+    setState(() => _busy = true);
+    final random = Random(widget.seed);
+    final targets = [_lineCount - 1, 0,
+      for (var i = 2; i < widget.seeks; i++) 1 + random.nextInt(_lineCount - 2),
+    ];
+    SchedulerBinding.instance.addTimingsCallback(_receiveTimings);
+    try {
+      for (final index in [0, _lineCount - 1, 0]) {
+        _seek(index);
+        await Future<void>.delayed(_settle);
+        if (!mounted) return false;
+      }
+      final warmRss = ProcessInfo.currentRss;
+      final start = developer.Timeline.now;
+      for (final index in targets) {
+        _seek(index);
+        await Future<void>.delayed(widget.step);
+        if (!mounted) return false;
+      }
+      await Future<void>.delayed(_settle);
+      if (!mounted) return false;
+      final end = developer.Timeline.now;
+      final endRss = ProcessInfo.currentRss;
+      final alignment = _alignment(targets.last);
+      // The engine delivers timings in batches. Filter by engine frame time.
+      await Future<void>.delayed(const Duration(seconds: 2));
+      if (!mounted) return false;
+      final frames = _times.where((frame) {
+        final time = frame.timestampInMicroseconds(FramePhase.vsyncStart);
+        return time >= start && time <= end;
+      }).toList();
+      int? p95(Iterable<Duration> values) {
+        final sorted = values.map((value) => value.inMicroseconds).toList()..sort();
+        return sorted.isEmpty ? null : sorted[(sorted.length * .95).ceil() - 1];
+      }
+      final reportedHz = View.of(context).display.refreshRate;
+      final hz = widget.refreshOverride > 0 ? widget.refreshOverride : reportedHz;
+      final budget = hz > 0 ? 1000000 / hz : null;
+      final build = p95(frames.map((frame) => frame.buildDuration));
+      final raster = p95(frames.map((frame) => frame.rasterDuration));
+      final actual = _controller.activeIndex;
+      final ok = frames.isNotEmpty && alignment['aligned'] == true && actual == targets.last;
+      _report({
+        'event': 'seek',
+        'pid': pid,
+        'ok': ok,
+        'lines': _lineCount,
+        'seeks': targets.length,
+        'seed': widget.seed,
+        'seekIntervalMs': widget.step.inMilliseconds,
+        'frames': frames.length,
+        'buildP95Us': build,
+        'rasterP95Us': raster,
+        'reportedRefreshHz': reportedHz,
+        'refreshHz': hz,
+        'refreshSource': widget.refreshOverride > 0 ? 'override' : 'flutter-view',
+        'frameBudgetUs': budget,
+        'withinFrameBudget': budget == null || build == null || raster == null ? null : build <= budget && raster <= budget,
+        'warmRssBytes': warmRss,
+        'endRssBytes': endRss,
+        'expectedActiveIndex': targets.last,
+        'actualActiveIndex': actual,
+        ...alignment,
+      });
+      setState(() => _status = '${frames.length} frames · ${ok ? 'aligned' : 'measurement failed'}');
+      return ok;
+    } finally {
+      SchedulerBinding.instance.removeTimingsCallback(_receiveTimings);
+      _times.clear();
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(_seeks.close());
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Lyric profile fixture')),
+    body: Column(children: [
+      if (!widget.automatic) Wrap(children: [
+        if (!_loaded) ...[
+          DropdownButton<int>(value: _lineCount,
+            items: [for (final count in [100, 1000, 5000]) DropdownMenuItem(value: count, child: Text('$count'))],
+            onChanged: (count) => setState(() => _lineCount = count!),
+          ),
+          FilledButton(onPressed: _load, child: const Text('Load')),
+        ] else ...[
+          TextButton(onPressed: _busy ? null : () => _seek(0), child: const Text('First')),
+          TextButton(onPressed: _busy ? null : () => _seek(_lineCount - 1), child: const Text('Last')),
+          TextButton(onPressed: _busy ? null : _controller.toggleTranslation, child: const Text('Translation')),
+          TextButton(onPressed: _busy ? null : () => setState(() => _largeText = !_largeText), child: Text(_largeText ? '100% text' : '200% text')),
+          TextButton(onPressed: _busy ? null : () => setState(() => _reduceMotion = !_reduceMotion), child: Text(_reduceMotion ? 'Enable motion' : 'Reduce motion')),
+          FilledButton(onPressed: _busy ? null : _measure, child: const Text('Measure seeks')),
+        ],
+      ]),
+      if (!widget.automatic) Text(_status),
+      if (_loaded) Expanded(child: MediaQuery(
+        data: MediaQuery.of(context).copyWith(
+          textScaler: TextScaler.linear(_largeText ? 2 : 1),
+          disableAnimations: _reduceMotion || MediaQuery.disableAnimationsOf(context),
+        ),
+        child: LyricView(
+          key: _viewKey,
+          controller: _controller,
+          positionStream: const Stream<Duration>.empty(),
+          seekEventStream: _seeks.stream,
+          onSeekTo: _busy ? null : _seeks.add,
+        ),
+      )),
+    ]),
+  );
+}

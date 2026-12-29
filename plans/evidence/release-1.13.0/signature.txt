@@ -1,0 +1,18 @@
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v3.2 scheme (APK Signature Scheme v3.2): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+V2 Signer: certificate DN: CN=RLPlayer, OU=RandomArtLab, O=randomartlab, L=Nanjing, C=CN
+V2 Signer: certificate SHA-256 digest: f106d8c6d6708df6af4fdbd5126fc848a4f1923bc509251d5d6d79def6a1c606
+V2 Signer: certificate SHA-1 digest: 15015d3133765179a50ef59baa4af37826720d02
+V2 Signer: certificate MD5 digest: f83ea12e9ce6b15c93e7b7e98ee76721
+V2 Signer: key algorithm: RSA
+V2 Signer: key size (bits): 4096
+V2 Signer: public key SHA-256 digest: 8f196030ca022a52895871d1c1acb54357e1a3825414435608846f032eda5199
+V2 Signer: public key SHA-1 digest: 332b79af549015ba69529a535cfda77905353bf2
+V2 Signer: public key MD5 digest: faae78a81eec7e882d11ad4d40f26bf8

@@ -93,8 +93,7 @@ class PreferencesProvider extends ChangeNotifier {
     _changedLocally = true;
     _autoSaveTranslation = v;
     notifyListeners();
-    (await SharedPreferences.getInstance())
-        .setBool(_autoSaveTranslationKey, v);
+    (await SharedPreferences.getInstance()).setBool(_autoSaveTranslationKey, v);
   }
 
   Future<void> setDlsiteProxy(String v) async {
@@ -102,7 +101,6 @@ class PreferencesProvider extends ChangeNotifier {
     final trimmed = v.trim().replaceAll(RegExp(r'^https?://'), '');
     _dlsiteProxy = trimmed;
     notifyListeners();
-    (await SharedPreferences.getInstance())
-        .setString(_dlsiteProxyKey, trimmed);
+    (await SharedPreferences.getInstance()).setString(_dlsiteProxyKey, trimmed);
   }
 }

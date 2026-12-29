@@ -50,8 +50,8 @@ class UiSettingsProvider extends ChangeNotifier {
     _navStyle =
         NavStyle.values[prefs.getInt(_navStyleKey) ?? NavStyle.classic.index];
     _glassIntensity = prefs.getDouble(_glassIntensityKey) ?? 0.4;
-    _glassBlurMode = GlassBlurMode.values[
-        prefs.getInt(_glassBlurModeKey) ?? GlassBlurMode.clear.index];
+    _glassBlurMode = GlassBlurMode
+        .values[prefs.getInt(_glassBlurModeKey) ?? GlassBlurMode.clear.index];
     _uiFontScale = prefs.getDouble(_uiFontScaleKey) ?? 1.0;
     _lyricFontScale = prefs.getDouble(_lyricFontScaleKey) ?? 1.0;
     _myTabsHidden = (prefs.getStringList(_myTabsHiddenKey) ?? const [])
@@ -70,7 +70,9 @@ class UiSettingsProvider extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(
-        _myTabsHiddenKey, _myTabsHidden.map((e) => e.toString()).toList());
+      _myTabsHiddenKey,
+      _myTabsHidden.map((e) => e.toString()).toList(),
+    );
   }
 
   Future<void> setNavStyle(NavStyle style) async {

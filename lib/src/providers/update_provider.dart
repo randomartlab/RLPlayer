@@ -66,7 +66,7 @@ bool isNewerVersion(String current, String latest) {
 
 class UpdateProvider extends ChangeNotifier {
   UpdateProvider({Future<String?> Function()? fetchLatest})
-      : _fetchLatest = fetchLatest ?? _fetchLatestFromGithub;
+    : _fetchLatest = fetchLatest ?? _fetchLatestFromGithub;
 
   static const _dismissedKey = 'update_dismissed_version';
 
@@ -142,14 +142,17 @@ class UpdateProvider extends ChangeNotifier {
 
   /// 取 latest release 的 tag（形如 `v1.6.12`）。
   static Future<String?> _fetchLatestFromGithub() async {
-    final response = await Dio(BaseOptions(
-      connectTimeout: const Duration(seconds: 8),
-      receiveTimeout: const Duration(seconds: 8),
-      headers: const {'Accept': 'application/vnd.github+json'},
-    )).get<dynamic>(
-      'https://api.github.com/repos/$kUpdateRepo/releases/latest',
-      options: Options(responseType: ResponseType.json),
-    );
+    final response =
+        await Dio(
+          BaseOptions(
+            connectTimeout: const Duration(seconds: 8),
+            receiveTimeout: const Duration(seconds: 8),
+            headers: const {'Accept': 'application/vnd.github+json'},
+          ),
+        ).get<dynamic>(
+          'https://api.github.com/repos/$kUpdateRepo/releases/latest',
+          options: Options(responseType: ResponseType.json),
+        );
     final data = response.data;
     if (data is! Map) return null;
     final tag = data['tag_name'];

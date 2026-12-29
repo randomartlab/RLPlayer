@@ -1,0 +1,49 @@
+{
+  "historical_command": [
+    "test/adaptive_browse_test.dart",
+    "test/app_version_test.dart",
+    "test/artwork_first_frame_test.dart",
+    "test/audio_immersive_test.dart",
+    "test/cover_fallback_test.dart",
+    "test/cover_scroll_regression_test.dart",
+    "test/compact_playback_transition_test.dart",
+    "test/file_browser_diagnostics_test.dart",
+    "test/hotfix_layout_test.dart",
+    "test/local_file_tree_deep_browse_test.dart",
+    "test/lyric_follow_test.dart",
+    "test/lyric_style_test.dart",
+    "test/main_folder_identify_test.dart",
+    "test/motion_behavior_test.dart",
+    "test/my_groups_test.dart",
+    "test/main_bottom_navigation_bar_test.dart",
+    "test/online_tree_browse_test.dart",
+    "test/playback_action_icon_test.dart",
+    "test/playback_helpers_test.dart",
+    "test/privacy_mode_test.dart",
+    "test/search_actions_test.dart",
+    "test/tree_and_editions_test.dart",
+    "test/work_detail_lifecycle_test.dart"
+  ],
+  "historical_prepared_only": [
+    "test/browse_polish_test.dart",
+    "test/browse_refresh_regression_test.dart",
+    "test/lyric_test.dart",
+    "test/playback_session_test.dart",
+    "test/download_library_test.dart",
+    "test/search_query_test.dart"
+  ],
+  "added_scope": [
+    "test/visual_design_test.dart",
+    "test/online_playback_test.dart",
+    "test/lyric_translation_test.dart",
+    "test/playback_subtitles_test.dart"
+  ],
+  "subtitle_alignment": {
+    "file": "test/subtitle_overlay_alignment_test.dart",
+    "cases": [
+      "complete work sequence aligns translated titles and codec copies automatically",
+      "partial, shifted, duplicate, different-disc and different-edit sequences cannot guess",
+      "exact title beats numbered fallback; differing track numbers never fuzzy-match"
+    ]
+  }
+}

@@ -15,19 +15,14 @@ class PrivacyModeSettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = context.watch<PrivacyModeStore>();
     final settings = store.current;
-    final scheme = Theme.of(context).colorScheme;
-
     return Scaffold(
       appBar: AppBar(title: const Text('防社死模式')),
       body: ListView(
         padding: const EdgeInsets.all(UiSpacing.large),
         children: [
           Text(
-            '开启后，通知栏与锁屏上的作品信息会被隐去，应用内封面一并模糊。'
-            '关掉总开关时下面两项一律不生效（不留"关了还在糊"的状态）。',
-            style: UiTextStyles.supporting.copyWith(
-              color: scheme.onSurfaceVariant,
-            ),
+            '开启后按下方选项保护通知栏、锁屏、播放器和浏览封面。关闭后恢复原始显示。',
+            style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: UiSpacing.large),
           SwitchListTile(
@@ -42,16 +37,16 @@ class PrivacyModeSettingsScreen extends StatelessWidget {
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('模糊封面'),
-            subtitle: Text(settings.enabled
-                ? '应用内封面与通知栏封面都糊掉'
-                : '总开关关闭时不生效（关了还糊是最难解释的不一致）'),
+            subtitle: Text(
+              settings.enabled ? '浏览页、详情、播放器和通知栏全部生效' : '开启总开关后生效',
+            ),
             value: settings.blurCover,
             onChanged: settings.enabled ? store.setBlurCover : null,
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('替换标题'),
-            subtitle: const Text('通知栏/锁屏的标题与社团名一起隐去'),
+            subtitle: const Text('通知栏、锁屏和播放条隐藏曲目与作品名'),
             value: settings.maskTitle,
             onChanged: settings.enabled ? store.setMaskTitle : null,
           ),
@@ -61,9 +56,7 @@ class PrivacyModeSettingsScreen extends StatelessWidget {
           Text(
             '说明：网络封面只在已下载到本地时才做模糊（边下载边糊会有"清晰封面闪一下"的'
             '窗口，那是漏洞不是性能问题）；没本地图时通知栏直接不显示封面。',
-            style: UiTextStyles.supporting.copyWith(
-              color: scheme.onSurfaceVariant,
-            ),
+            style: Theme.of(context).textTheme.bodySmall,
           ),
         ],
       ),
@@ -82,8 +75,9 @@ class _TitleField extends StatefulWidget {
 }
 
 class _TitleFieldState extends State<_TitleField> {
-  late final TextEditingController _controller =
-      TextEditingController(text: widget.settings.customTitle);
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.settings.customTitle,
+  );
 
   @override
   void dispose() {
@@ -121,8 +115,7 @@ class _TitleFieldState extends State<_TitleField> {
             ),
             // 光有按钮不点不生效：用户改完字要能立刻看到通知栏跟着变。
             TextButton(
-              onPressed: () =>
-                  widget.store.setCustomTitle(_controller.text),
+              onPressed: () => widget.store.setCustomTitle(_controller.text),
               child: const Text('应用'),
             ),
           ],

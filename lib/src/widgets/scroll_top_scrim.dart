@@ -31,7 +31,10 @@ class ScrollTopScrim extends StatefulWidget {
 
   /// 偏移 → 不透明度（0..1）。抽出来便于单测。
   static double opacityFor(
-      double pixels, double startOffset, double fullOffset) {
+    double pixels,
+    double startOffset,
+    double fullOffset,
+  ) {
     final span = fullOffset - startOffset;
     if (span <= 0) return pixels > 0 ? 1 : 0;
     return ((pixels - startOffset) / span).clamp(0.0, 1.0);
@@ -46,8 +49,11 @@ class _ScrollTopScrimState extends State<ScrollTopScrim> {
 
   bool _onScroll(ScrollNotification notification) {
     if (notification.metrics.axis != Axis.vertical) return false;
-    final next = ScrollTopScrim.opacityFor(notification.metrics.pixels,
-        widget.startOffset, widget.fullOffset);
+    final next = ScrollTopScrim.opacityFor(
+      notification.metrics.pixels,
+      widget.startOffset,
+      widget.fullOffset,
+    );
     // 只在肉眼可辨的变化上重建：滚动通知每帧都来，不设阈值会把整个 body
     // 子树按帧重建（列表里那是几百张卡片）。
     if ((next - _t).abs() < 0.02) return false;

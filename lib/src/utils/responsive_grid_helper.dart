@@ -23,8 +23,13 @@ class ResponsiveGridHelper {
   /// 小网格（紧凑卡）：竖屏 3 / 横屏 5 列。
   final int smallGridColumns;
 
+  static const _compact = ResponsiveGridHelper._(
+    widthClass: WindowWidthClass.compact,
+    largeGridColumns: 2,
+    smallGridColumns: 3,
+  );
+
   static ResponsiveGridHelper fromWidth(double width) {
-    // 竖屏（compact）由调用方传入屏宽判断。
     if (width >= 1200) {
       return const ResponsiveGridHelper._(
         widthClass: WindowWidthClass.large,
@@ -46,14 +51,17 @@ class ResponsiveGridHelper {
         smallGridColumns: 5,
       );
     }
-    return const ResponsiveGridHelper._(
-      widthClass: WindowWidthClass.compact,
-      largeGridColumns: 2,
-      smallGridColumns: 3,
-    );
+    return _compact;
   }
 
-  /// 构建上下文感知的网格参数（横屏按横屏宽计算）。
+  /// A home list can resize into the 320dp split pane without remounting.
+  /// Keep its column assignments stable rather than reflowing a scrolled wall.
+  static ResponsiveGridHelper forBrowsePane(
+    double width, {
+    required bool home,
+  }) => home ? _compact : fromWidth(width);
+
+  /// 仅用于占满窗口的调用方；嵌入面板使用 [fromWidth] 与约束宽度。
   static ResponsiveGridHelper of(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     return fromWidth(width);

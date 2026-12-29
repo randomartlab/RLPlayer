@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:dio/dio.dart';
@@ -6,10 +7,12 @@ import 'package:dio/io.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
+import 'app_directories.dart';
 
 import '../models/net_meta.dart';
+import 'work_identity.dart';
 import 'dlsite_review_parser.dart';
+import 'voice_cast.dart';
 import '../models/work.dart' show CoverSource;
 import 'local_library_database.dart';
 import '../providers/mirror_provider.dart';
@@ -17,12 +20,21 @@ import '../providers/mirror_provider.dart';
 /// 网络元数据补全服务（M11，PRD §5.11）。
 ///
 /// 级联策略（决策 4）：asmr.one（当前最优镜像）→ 命中即止；
-/// 未命中/超时 → DLsite 仅兜底一次 → 不可达则静默不显示（无重试无弹窗）。
+/// 未命中/超时 → DLsite 兜底；失败保留上次资料。
 /// 串行队列 + 最多 2 并发，避免扫描万级库时请求风暴。
 class NetMetaService {
   /// 最近一次 DLsite 评论抓取的诊断（CommentSection 空态展示用）。
   static String lastReviewDiag = '';
-  NetMetaService({required this.mirror, required this.db});
+  NetMetaService({
+    required this.mirror,
+    required this.db,
+    this.onUpdated,
+    this.dlsiteClient,
+  });
+  final Dio? dlsiteClient;
+  final Future<void> Function()? onUpdated;
+  final Map<String, Future<NetMeta?>> _requests = {};
+  final Map<String, DateTime> _castAttempts = {};
 
   final MirrorProvider mirror;
 
@@ -44,43 +56,70 @@ class NetMetaService {
         results.contains(ConnectivityResult.ethernet);
   }
 
-  Future<NetMeta?> getMeta(String rjCode, {bool forceRefresh = false}) async {
-    final database = db;
-    if (database == null) return null;
-    final numeric = int.tryParse(
-        rjCode.replaceFirst(RegExp('^(RJ|BJ|VJ)', caseSensitive: false), ''));
-    if (numeric == null) return null;
+  Future<NetMeta?> getMeta(
+    String rjCode, {
+    bool forceRefresh = false,
+    bool refreshCached = false,
+  }) {
+    final code = canonicalWorkKey(rjCode);
+    if (code == null || db == null) return Future.value(null);
+    return _requests.putIfAbsent(
+      code,
+      () =>
+          _getMeta(
+            code,
+            forceRefresh: forceRefresh,
+            refreshCached: refreshCached,
+          ).whenComplete(() {
+            _requests.remove(code);
+          }),
+    );
+  }
 
-    // 仅 Wi-Fi 偏好：非 Wi-Fi 且非强制刷新 → 不拉取（缓存可用）。
-    if (!forceRefresh && !await _wifiOnlyAllowed()) return null;
-
-    if (!forceRefresh) {
-      final cached = await database.queryNetMeta(rjCode);
-      if (cached != null) {
-        // 缓存命中也执行显示字段回填 + 封面兜底（历史缓存条目在相应功能
-        // 上线前写入，需补齐；PRD §5.11 封面降级链与元数据缓存相互独立）。
-        if (!cached.noResult) {
-          await _backfillDisplayFields(
-            database,
-            rjCode,
-            vas: cached.netVas,
-            title: cached.netTitle,
-          );
-          await _fetchNetworkCover(database, rjCode, cached.workId ?? numeric);
-        }
-        // noResult 标记抑制自动重试（手动刷新除外）。
+  Future<NetMeta?> _getMeta(
+    String code, {
+    required bool forceRefresh,
+    required bool refreshCached,
+  }) async {
+    final database = db!;
+    var cached = await database.queryNetMeta(code);
+    // Legacy rows can be zero-padded; retain their facts while upgrading the key.
+    cached ??= await database.queryNetMeta(
+      code.replaceFirstMapped(
+        RegExp(r'^(RJ|BJ|VJ)([0-9]+)$'),
+        (m) => '${m[1]}${m[2]!.padLeft(6, '0')}',
+      ),
+    );
+    final prefs = await SharedPreferences.getInstance();
+    if (!forceRefresh &&
+        (!(prefs.getBool('pref_meta_enabled') ?? true) ||
+            !await _wifiOnlyAllowed()))
+      return cached;
+    if (!forceRefresh &&
+        !refreshCached &&
+        cached != null &&
+        !cached.needsRefresh() &&
+        (cached.netVas.isNotEmpty ||
+            DateTime.now()
+                    .difference(_castAttempts[code] ?? DateTime(2000))
+                    .inMinutes <
+                30))
+      return cached;
+    return _enqueue(() async {
+      final fresh = await _fetch(
+        code,
+        int.parse(code.substring(2)),
+        forceRefresh || refreshCached || cached?.needsRefresh() == true,
+        previous: cached,
+      );
+      // A proxy outage must never erase a usable last-known catalogue record.
+      if (fresh?.noResult == true && cached != null && !cached.noResult) {
+        await database.upsertNetMeta(cached);
         return cached;
       }
-    }
-
-    // 强制刷新直连执行，不入后台串行队列（手动补 RJ 后立即可见，
-    // 实机反馈 2026-09-02：forceRefresh 被回填队列阻塞显得不拉取）。
-    if (forceRefresh) {
-      return _fetch(rjCode, numeric, true);
-    }
-    // 串行队列限流。
-    final result = await _enqueue(() => _fetch(rjCode, numeric, forceRefresh));
-    return result;
+      await onUpdated?.call();
+      return fresh;
+    });
   }
 
   Future<T> _enqueue<T>(Future<T> Function() task) async {
@@ -95,55 +134,89 @@ class NetMetaService {
     }
   }
 
-  Future<NetMeta?> _fetch(String rjCode, int numeric, bool forceRefresh) async {
+  Future<NetMeta?> _fetch(
+    String rjCode,
+    int numeric,
+    bool forceRefresh, {
+    NetMeta? previous,
+  }) async {
     final database = db;
     if (database == null) return null;
+    final requestHost = mirror.api.host;
     // 1. asmr.one（结构化 API 首选）。
     try {
-      final detail = await mirror.api.getWork(numeric);
-      mirror.reportRequestSuccess();
-      final meta = NetMeta.fromJson(numeric, {
+      final detail = await mirror.api.resolveWork(rjCode, force: forceRefresh);
+      // An empty catalogue result is a healthy response, not an outage.
+      mirror.reportRequestSuccess(host: requestHost);
+      if (detail == null) throw StateError('作品未收录');
+      final meta = NetMeta.fromJson(detail.id, {
+        'source_id': rjCode,
         'title': detail.title,
         'titleTranslation': detail.titleTranslation,
         'circle': {'name': detail.circleName},
         'vas': detail.vas.map((v) => {'name': v}).toList(),
         'tags': detail.tags.map((t) => {'name': t}).toList(),
-        'mainCover': null, // 封面走 coverUrl(workId) 组装，不存原值
+        'mainCover': mirror.api.coverUrl(detail.id),
         'description': detail.description,
         'release': detail.release?.toIso8601String(),
         'averageRating': detail.averageRating,
         'ratingCount': detail.ratingCount,
+        'dl_count': detail.dlCount,
+        'review_count': detail.reviewCount,
+        'has_subtitle': detail.hasSubtitle,
+        'caption_language': detail.captionLanguage,
       });
-      await database.upsertNetMeta(meta);
+      var merged = meta;
+      if (meta.netVas.isEmpty) {
+        _castAttempts[rjCode] = DateTime.now();
+        final official = await _fetchDlsiteCast(rjCode);
+        merged = meta.copyWithVas(
+          official.isNotEmpty ? official : previous?.netVas ?? const [],
+        );
+      }
+      await database.upsertNetMeta(merged);
       debugPrint('[NetMeta] asmr.one 命中: $rjCode');
-      await _backfillDisplayFields(database, rjCode,
-          vas: detail.vas, title: detail.title);
+      await _backfillDisplayFields(
+        database,
+        rjCode,
+        vas: merged.netVas,
+        title: detail.title,
+      );
       // 封面降级链第 3 级：本地无封面 → 网络封面下载落盘（断网后仍可用）。
       if (await _wifiOnlyAllowed()) {
-        await _fetchNetworkCover(database, rjCode, numeric);
+        await _fetchNetworkCover(database, rjCode, detail.id);
       }
-      return meta;
+      return merged;
     } catch (e) {
       debugPrint('[NetMeta] asmr.one 未命中: $rjCode ($e)');
-      mirror.reportRequestFailure();
+      mirror.reportRequestFailure(error: e, host: requestHost);
     }
 
     // 2. DLsite 兜底（PRD 决策 4：仅在 asmr.one 未命中时尝试一次；
     //    不可达/未命中则静默，无重试无弹窗）。
-    final dlsiteMeta = await _fetchFromDlsite(rjCode, numeric);
+    final dlsiteMeta = await _fetchFromDlsite(
+      rjCode,
+      numeric,
+      previous: previous,
+    );
+    _castAttempts[rjCode] = DateTime.now();
     if (dlsiteMeta != null) {
       await database.upsertNetMeta(dlsiteMeta);
       debugPrint('[NetMeta] DLsite 兜底命中: $rjCode');
       // DLsite 元数据也回填显示字段（标题/CV）。
-      await _backfillDisplayFields(database, rjCode,
-          vas: dlsiteMeta.netVas, title: dlsiteMeta.netTitle);
+      await _backfillDisplayFields(
+        database,
+        rjCode,
+        vas: dlsiteMeta.netVas,
+        title: dlsiteMeta.netTitle,
+      );
       return dlsiteMeta;
     }
 
-    // 3. 两源均无 → noResult 标记（不再自动重试；手动刷新除外）。
+    if (previous != null && !previous.noResult) return previous;
+    // Keep negative results briefly; a transient proxy failure is not permanent absence.
     final noResult = NetMeta(
       rjCode: rjCode,
-      workId: numeric,
       fetchedAt: DateTime.now(),
       noResult: true,
       source: 'none',
@@ -168,8 +241,8 @@ class NetMetaService {
 
       final netVas = vas;
       final netTitle = title ?? '';
-      // 本地标题为纯 RJ 号时才允许网络标题覆盖（本地优先）。
-      final titleIsRjOnly = work.title.trim().toLowerCase() == rjCode.toLowerCase();
+      // 本地标题无信息量（空或纯 RJ 号）时才允许网络标题覆盖（本地优先）。
+      final titleIsRjOnly = isBareWorkTitle(work.title, work.rjCode ?? rjCode);
       await database.updateWorkDisplayFields(
         workId,
         vasNames: work.vasNames.isEmpty && netVas.isNotEmpty ? netVas : null,
@@ -182,19 +255,21 @@ class NetMetaService {
 
   /// DLsite 兜底（产品 AJAX API，结构化 JSON 无需 HTML 解析）。
   /// 单独 Dio 实例（不同域名，10s 超时；不可达静默返回 null）。
-  static final Dio _dlsiteDio = Dio(BaseOptions(
-    connectTimeout: const Duration(seconds: 10),
-    receiveTimeout: const Duration(seconds: 10),
-    headers: {
-      'User-Agent':
-          'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Mobile Safari/537.36',
-      'Accept': 'application/json',
-      // R18 age 确认 + 语言/货币（作品页/评论区需成人 cookie）。
-      'Cookie': 'adultchecked=1; age_check=1; is_over18=1; locale=zh-cn',
-      'Referer': 'https://www.dlsite.com/maniax/',
-    },
-    validateStatus: (status) => status != null && status < 500,
-  ));
+  static final Dio _dlsiteDio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 10),
+      receiveTimeout: const Duration(seconds: 10),
+      headers: {
+        'User-Agent':
+            'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Mobile Safari/537.36',
+        'Accept': 'application/json',
+        // R18 age 确认 + 语言/货币（作品页/评论区需成人 cookie）。
+        'Cookie': 'adultchecked=1; age_check=1; is_over18=1; locale=zh-cn',
+        'Referer': 'https://www.dlsite.com/maniax/',
+      },
+      validateStatus: (status) => status != null && status < 500,
+    ),
+  );
 
   /// 按偏好设置 DLsite Dio 的代理（规则 VPN 用户修正直连失败，
   /// 2026-09-02）。仅影响 DLsite 请求。
@@ -205,9 +280,7 @@ class NetMetaService {
       _dlsiteDio.httpClientAdapter = IOHttpClientAdapter(
         createHttpClient: () {
           final client = HttpClient();
-          client.findProxy = (uri) => (proxy.isNotEmpty)
-              ? 'PROXY $proxy'
-              : 'DIRECT';
+          if (proxy.isNotEmpty) client.findProxy = (uri) => 'PROXY $proxy';
           return client;
         },
       );
@@ -216,11 +289,12 @@ class NetMetaService {
     }
   }
 
-
   /// 抓取 DLsite 作品页评论（真实浏览器可达环境下有效；
   /// 2026-09-02：asmr.one 不镜像评论正文，改用 DLsite 直抓）。
-  Future<List<DlsiteReview>> fetchDlsiteReviews(String rjCode,
-      {int limit = 30}) async {
+  Future<List<DlsiteReview>> fetchDlsiteReviews(
+    String rjCode, {
+    int limit = 30,
+  }) async {
     try {
       await _applyDlsiteProxy();
       // DLsite 官方评论 API（dlsite-rs 同款；2026-09-02 实测可用）：
@@ -236,11 +310,13 @@ class NetMetaService {
           'order': 'regist_d',
           'locale': 'ja_JP',
         },
-        options: Options(headers: {
-          'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
-                  '(KHTML, like Gecko) Chrome/126.0 Safari/537.36',
-        }),
+        options: Options(
+          headers: {
+            'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+                '(KHTML, like Gecko) Chrome/126.0 Safari/537.36',
+          },
+        ),
       );
       final data = response.data;
       if (data is! Map || data['is_success'] != true) {
@@ -254,15 +330,18 @@ class NetMetaService {
         if (item is! Map) continue;
         final text = (item['review_text'] as String?) ?? '';
         if (text.isEmpty && (item['review_title'] ?? '') == null) continue;
-        reviews.add(DlsiteReview(
-          name: (item['nick_name'] as String?) ?? '',
-          rating: int.tryParse((item['rate'] ?? '').toString()),
-          date: (item['regist_date'] as String?)?.split(' ').first,
-          title: (item['review_title'] as String?) ?? '',
-          comment: text,
-        ));
+        reviews.add(
+          DlsiteReview(
+            name: (item['nick_name'] as String?) ?? '',
+            rating: int.tryParse((item['rate'] ?? '').toString()),
+            date: (item['regist_date'] as String?)?.split(' ').first,
+            title: (item['review_title'] as String?) ?? '',
+            comment: text,
+          ),
+        );
       }
-      lastReviewDiag = 'api ok found=${reviews.length} '
+      lastReviewDiag =
+          'api ok found=${reviews.length} '
           '(total=${(data['total_count'] ?? data['review_total'] ?? '?')})';
       debugPrint('[DlsiteReview] $rjCode $lastReviewDiag');
       return reviews;
@@ -279,8 +358,9 @@ class NetMetaService {
       await _applyDlsiteProxy();
       final sw = Stopwatch()..start();
       final response = await _dlsiteDio.get(
-          'https://www.dlsite.com/maniax/product/info/ajax',
-          queryParameters: {'product_id': 'RJ01000000'});
+        'https://www.dlsite.com/maniax/product/info/ajax',
+        queryParameters: {'product_id': 'RJ01000000'},
+      );
       sw.stop();
       if (response.statusCode != null && response.statusCode! < 500) {
         return 'DLsite 可达（${sw.elapsedMilliseconds}ms）';
@@ -291,31 +371,37 @@ class NetMetaService {
     }
   }
 
-  Future<NetMeta?> _fetchFromDlsite(String rjCode, int numeric) async {
+  Future<NetMeta?> _fetchFromDlsite(
+    String rjCode,
+    int numeric, {
+    NetMeta? previous,
+  }) async {
     try {
-      await _applyDlsiteProxy();
-      final response = await _dlsiteDio.get(
-          'https://www.dlsite.com/maniax/product/info/ajax',
-          queryParameters: {'product_id': rjCode});
+      if (dlsiteClient == null) await _applyDlsiteProxy();
+      final response = await (dlsiteClient ?? _dlsiteDio).get(
+        'https://www.dlsite.com/maniax/product/info/ajax',
+        queryParameters: {'product_id': dlsiteCode(rjCode)},
+      );
       final data = response.data;
-      if (data is! Map) return null;
-      final workJson = (data[rjCode] ?? data['RJ$numeric']) as Map?;
-      if (workJson == null) return null;
+      final workJson =
+          (data is Map
+                  ? (data[dlsiteCode(rjCode)] ??
+                        data[rjCode] ??
+                        data['RJ$numeric'])
+                  : null)
+              as Map? ??
+          const {};
 
       final workName = (workJson['work_name'] ?? '') as String;
-      final makerName = ((workJson['maker_name'] ?? '') as String)
-          .trim();
+      final makerName = ((workJson['maker_name'] ?? '') as String).trim();
       // work_name 或社团名至少一个存在才入库（2026-09-02：部分作品
       // ajax 对当前地区裁剪字段——标题缺失时用社团名保留可展示信息）。
-      if (workName.isEmpty && makerName.isEmpty) return null;
 
       // CV/标签从 dlite 的 genres/authors 结构提取。
-      final vas = ((workJson['authors'] ?? const []) as List)
-          .whereType<Map>()
-          .where((a) => (a['role'] ?? '').toString().contains('声優'))
-          .map((a) => (a['name'] ?? '') as String)
-          .where((n) => n.isNotEmpty)
-          .toList();
+      var vas = voiceCastFromJson(workJson);
+      if (vas.isEmpty) vas = await _fetchDlsiteCast(rjCode);
+      if (workName.isEmpty && makerName.isEmpty && vas.isEmpty) return null;
+      if (vas.isEmpty) vas = previous?.netVas ?? const [];
       final tags = ((workJson['genres'] ?? const []) as List)
           .whereType<Map>()
           .map((g) => (g['name'] ?? '') as String)
@@ -324,14 +410,26 @@ class NetMetaService {
 
       return NetMeta(
         rjCode: rjCode,
-        workId: numeric,
+        // DLsite does not report station caption availability. Preserve the
+        // last verified station facts until a successful station refresh.
+        workId: previous?.workId,
+        siteHasSubtitle: previous?.siteHasSubtitle ?? false,
+        captionLanguage: previous?.captionLanguage,
         netTitle: workName.isEmpty ? null : workName,
         netCircle: makerName.isEmpty ? null : makerName,
         netVas: vas,
         netTags: tags,
+        netCoverUrl: workJson['work_image'] is Map
+            ? (workJson['work_image']['main'] ??
+                      workJson['work_image']['image_main'])
+                  ?.toString()
+            : null,
+        netDlCount: int.tryParse('${workJson['dl_count'] ?? ''}'),
+        netReviewCount: int.tryParse('${workJson['review_count'] ?? ''}'),
         netDescription: null,
         netRelease: DateTime.tryParse(
-            (workJson['regist_date'] ?? '').toString().split(' ')[0]),
+          (workJson['regist_date'] ?? '').toString().split(' ')[0],
+        ),
         netRateAverage: (workJson['rate_average_2dp'] as num?)?.toDouble(),
         netRateCount: (workJson['rate_count'] as num?)?.toInt(),
         source: 'dlsite',
@@ -343,9 +441,32 @@ class NetMetaService {
     }
   }
 
+  Future<List<String>> _fetchDlsiteCast(String code) async {
+    try {
+      if (dlsiteClient == null) await _applyDlsiteProxy();
+      final response = await (dlsiteClient ?? _dlsiteDio).get<String>(
+        'https://www.dlsite.com/maniax/work/=/product_id/${dlsiteCode(code)}.html',
+        queryParameters: {'locale': 'ja_JP'},
+        options: Options(
+          responseType: ResponseType.plain,
+          receiveTimeout: const Duration(seconds: 12),
+        ),
+      );
+      final text = response.data;
+      if (text == null || text.length > 3 * 1024 * 1024) return const [];
+      return voiceCastFromHtml(text);
+    } catch (e) {
+      debugPrint('[NetMeta] CV作品页读取失败 ${e.runtimeType}');
+      return const [];
+    }
+  }
+
   /// 网络封面兜底（PRD §5.11）：仅当本地作品封面为占位时下载落盘并回写。
   Future<void> _fetchNetworkCover(
-      LocalLibraryDatabase database, String rjCode, int numeric) async {
+    LocalLibraryDatabase database,
+    String rjCode,
+    int numeric,
+  ) async {
     try {
       final workId = await database.queryWorkIdByRj(rjCode);
       if (workId == null) return; // 非本地作品（纯在线浏览）不处理。
@@ -355,7 +476,7 @@ class NetMetaService {
       // 本地有任何可用封面（文件/内嵌）时禁止网络封面请求（PRD 验收）。
       if (work.coverSource != CoverSource.placeholder) return;
 
-      final appDoc = await getApplicationDocumentsDirectory();
+      final appDoc = await AppDirectories.dataDirectory();
       final coversDir = Directory(p.join(appDoc.path, 'covers', 'network'));
       await coversDir.create(recursive: true);
       final file = File(p.join(coversDir.path, '$rjCode.img'));
@@ -393,4 +514,12 @@ class NetMetaService {
       }
     }
   }
+}
+
+/// DLsite uses six digits for legacy works and eight digits for newer codes.
+String dlsiteCode(String code) {
+  final key = canonicalWorkKey(code);
+  if (key == null) return code;
+  final digits = key.substring(2);
+  return '${key.substring(0, 2)}${digits.padLeft(digits.length > 6 ? 8 : 6, '0')}';
 }

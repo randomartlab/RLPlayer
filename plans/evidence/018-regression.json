@@ -1,0 +1,404 @@
+{
+  "schema_version": 1,
+  "started_utc": "2026-12-20T08:54:10.085198+00:00",
+  "manifest": "tool/review_followup.json",
+  "scope": {
+    "crosspage_files": 33,
+    "subtitle_files": 1,
+    "unique_test_files": 34,
+    "subtitle_cases": 3,
+    "groups": {
+      "historical_command": 23,
+      "historical_prepared_only": 6,
+      "added_scope": 4
+    }
+  },
+  "selection": {
+    "historical_command": [
+      "test/adaptive_browse_test.dart",
+      "test/app_version_test.dart",
+      "test/artwork_first_frame_test.dart",
+      "test/audio_immersive_test.dart",
+      "test/cover_fallback_test.dart",
+      "test/cover_scroll_regression_test.dart",
+      "test/compact_playback_transition_test.dart",
+      "test/file_browser_diagnostics_test.dart",
+      "test/hotfix_layout_test.dart",
+      "test/local_file_tree_deep_browse_test.dart",
+      "test/lyric_follow_test.dart",
+      "test/lyric_style_test.dart",
+      "test/main_folder_identify_test.dart",
+      "test/motion_behavior_test.dart",
+      "test/my_groups_test.dart",
+      "test/main_bottom_navigation_bar_test.dart",
+      "test/online_tree_browse_test.dart",
+      "test/playback_action_icon_test.dart",
+      "test/playback_helpers_test.dart",
+      "test/privacy_mode_test.dart",
+      "test/search_actions_test.dart",
+      "test/tree_and_editions_test.dart",
+      "test/work_detail_lifecycle_test.dart"
+    ],
+    "historical_prepared_only": [
+      "test/browse_polish_test.dart",
+      "test/browse_refresh_regression_test.dart",
+      "test/lyric_test.dart",
+      "test/playback_session_test.dart",
+      "test/download_library_test.dart",
+      "test/search_query_test.dart"
+    ],
+    "added_scope": [
+      "test/visual_design_test.dart",
+      "test/online_playback_test.dart",
+      "test/lyric_translation_test.dart",
+      "test/playback_subtitles_test.dart"
+    ],
+    "subtitle_alignment": {
+      "file": "test/subtitle_overlay_alignment_test.dart",
+      "cases": [
+        "complete work sequence aligns translated titles and codec copies automatically",
+        "partial, shifted, duplicate, different-disc and different-edit sequences cannot guess",
+        "exact title beats numbered fallback; differing track numbers never fuzzy-match"
+      ]
+    }
+  },
+  "commands": {
+    "flutter_version": "flutter --version --machine",
+    "crosspage": "flutter test --no-pub --reporter=json --concurrency=1 test/adaptive_browse_test.dart test/app_version_test.dart test/artwork_first_frame_test.dart test/audio_immersive_test.dart test/cover_fallback_test.dart test/cover_scroll_regression_test.dart test/compact_playback_transition_test.dart test/file_browser_diagnostics_test.dart test/hotfix_layout_test.dart test/local_file_tree_deep_browse_test.dart test/lyric_follow_test.dart test/lyric_style_test.dart test/main_folder_identify_test.dart test/motion_behavior_test.dart test/my_groups_test.dart test/main_bottom_navigation_bar_test.dart test/online_tree_browse_test.dart test/playback_action_icon_test.dart test/playback_helpers_test.dart test/privacy_mode_test.dart test/search_actions_test.dart test/tree_and_editions_test.dart test/work_detail_lifecycle_test.dart test/browse_polish_test.dart test/browse_refresh_regression_test.dart test/lyric_test.dart test/playback_session_test.dart test/download_library_test.dart test/search_query_test.dart test/visual_design_test.dart test/online_playback_test.dart test/lyric_translation_test.dart test/playback_subtitles_test.dart",
+    "subtitle_1": "flutter test --no-pub --reporter=json --concurrency=1 test/subtitle_overlay_alignment_test.dart --name '^complete work sequence aligns translated titles and codec copies automatically$'",
+    "subtitle_2": "flutter test --no-pub --reporter=json --concurrency=1 test/subtitle_overlay_alignment_test.dart --name '^partial, shifted, duplicate, different-disc and different-edit sequences cannot guess$'",
+    "subtitle_3": "flutter test --no-pub --reporter=json --concurrency=1 test/subtitle_overlay_alignment_test.dart --name '^exact title beats numbered fallback; differing track numbers never fuzzy-match$'",
+    "analyze": "TMPDIR=\"$(mktemp -d /tmp/kiko-review-analyze.XXXXXXXX)\" bash tool/analyze.sh --no-fatal-infos --no-pub"
+  },
+  "worktree_before": {
+    "head": "098b797894b75c467b7115a8953432334a6aab52",
+    "inputs_sha256": "c42de8455660ebeba7e0e905ffa7add0d9c215a741be45ef593e685b4947d31d",
+    "input_paths": 344,
+    "scope": [
+      "lib",
+      "test",
+      "integration_test",
+      "third_party",
+      "assets",
+      "android",
+      "ios",
+      "macos",
+      "linux",
+      "windows",
+      "web",
+      "tool",
+      "pubspec.yaml",
+      "pubspec.lock",
+      "analysis_options.yaml",
+      ".metadata"
+    ]
+  },
+  "tests": {
+    "crosspage": {
+      "exit_code": 0,
+      "signal": null,
+      "timed_out": false,
+      "seconds": 59.326,
+      "counts": {
+        "passed": 240,
+        "failed": 0,
+        "skipped": 0
+      },
+      "counts_by_file": {
+        "test/adaptive_browse_test.dart": {
+          "passed": 4,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/app_version_test.dart": {
+          "passed": 6,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/artwork_first_frame_test.dart": {
+          "passed": 4,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/audio_immersive_test.dart": {
+          "passed": 5,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/cover_fallback_test.dart": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/cover_scroll_regression_test.dart": {
+          "passed": 3,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/compact_playback_transition_test.dart": {
+          "passed": 6,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/file_browser_diagnostics_test.dart": {
+          "passed": 4,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/hotfix_layout_test.dart": {
+          "passed": 6,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/local_file_tree_deep_browse_test.dart": {
+          "passed": 7,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/lyric_follow_test.dart": {
+          "passed": 16,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/lyric_style_test.dart": {
+          "passed": 12,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/main_folder_identify_test.dart": {
+          "passed": 8,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/motion_behavior_test.dart": {
+          "passed": 9,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/my_groups_test.dart": {
+          "passed": 7,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/main_bottom_navigation_bar_test.dart": {
+          "passed": 8,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/online_tree_browse_test.dart": {
+          "passed": 9,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/playback_action_icon_test.dart": {
+          "passed": 7,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/playback_helpers_test.dart": {
+          "passed": 5,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/privacy_mode_test.dart": {
+          "passed": 14,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/search_actions_test.dart": {
+          "passed": 6,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/tree_and_editions_test.dart": {
+          "passed": 3,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/work_detail_lifecycle_test.dart": {
+          "passed": 4,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/browse_polish_test.dart": {
+          "passed": 14,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/browse_refresh_regression_test.dart": {
+          "passed": 9,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/lyric_test.dart": {
+          "passed": 9,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/playback_session_test.dart": {
+          "passed": 8,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/download_library_test.dart": {
+          "passed": 7,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/search_query_test.dart": {
+          "passed": 4,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/visual_design_test.dart": {
+          "passed": 6,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/online_playback_test.dart": {
+          "passed": 8,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/lyric_translation_test.dart": {
+          "passed": 13,
+          "failed": 0,
+          "skipped": 0
+        },
+        "test/playback_subtitles_test.dart": {
+          "passed": 8,
+          "failed": 0,
+          "skipped": 0
+        }
+      },
+      "reporter_done": true,
+      "counts_complete": true,
+      "result_ok": true
+    },
+    "subtitle_1": {
+      "exit_code": 0,
+      "signal": null,
+      "timed_out": false,
+      "seconds": 2.326,
+      "counts": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      },
+      "counts_by_file": {
+        "test/subtitle_overlay_alignment_test.dart": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        }
+      },
+      "reporter_done": true,
+      "counts_complete": true,
+      "result_ok": true
+    },
+    "subtitle_2": {
+      "exit_code": 0,
+      "signal": null,
+      "timed_out": false,
+      "seconds": 1.89,
+      "counts": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      },
+      "counts_by_file": {
+        "test/subtitle_overlay_alignment_test.dart": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        }
+      },
+      "reporter_done": true,
+      "counts_complete": true,
+      "result_ok": true
+    },
+    "subtitle_3": {
+      "exit_code": 0,
+      "signal": null,
+      "timed_out": false,
+      "seconds": 1.898,
+      "counts": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      },
+      "counts_by_file": {
+        "test/subtitle_overlay_alignment_test.dart": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        }
+      },
+      "reporter_done": true,
+      "counts_complete": true,
+      "result_ok": true
+    }
+  },
+  "flutter": {
+    "exit_code": 0,
+    "signal": null,
+    "timed_out": false,
+    "seconds": 0.288,
+    "version": {
+      "frameworkVersion": "3.44.7",
+      "frameworkRevision": "84fc5cbb223bc12f83d65b647ff8a56caf779ffd",
+      "engineRevision": "69c8c61792f04cc809dfef0c910414fb9afc06cd",
+      "dartSdkVersion": "3.12.2"
+    }
+  },
+  "analyze": {
+    "exit_code": 0,
+    "signal": null,
+    "timed_out": false,
+    "seconds": 8.775,
+    "counts": {
+      "error": 0,
+      "warning": 0,
+      "info": 179
+    },
+    "counts_complete": true,
+    "baseline": "/tmp/rlplayer-final-analyze.log",
+    "baseline_counts": {
+      "error": 0,
+      "warning": 0,
+      "info": 181
+    },
+    "comparison": "compared",
+    "diff_counts": {
+      "unchanged": 177,
+      "shifted": 2,
+      "added": 0,
+      "removed": 2
+    }
+  },
+  "worktree_after": {
+    "head": "098b797894b75c467b7115a8953432334a6aab52",
+    "inputs_sha256": "c42de8455660ebeba7e0e905ffa7add0d9c215a741be45ef593e685b4947d31d",
+    "input_paths": 344,
+    "scope": [
+      "lib",
+      "test",
+      "integration_test",
+      "third_party",
+      "assets",
+      "android",
+      "ios",
+      "macos",
+      "linux",
+      "windows",
+      "web",
+      "tool",
+      "pubspec.yaml",
+      "pubspec.lock",
+      "analysis_options.yaml",
+      ".metadata"
+    ]
+  },
+  "worktree_unchanged": true,
+  "gate_passed": true
+}

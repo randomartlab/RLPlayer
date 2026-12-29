@@ -17,9 +17,11 @@ Lyrics? parseVttOrSrt(String content) {
 
   final lines = <LyricLine>[];
   final timeRegex = RegExp(
-      r'(\d{1,2}):(\d{2}):(\d{2})[.,](\d{1,3})\s*-->\s*(\d{1,2}):(\d{2}):(\d{2})[.,](\d{1,3})');
+    r'(\d{1,2}):(\d{2}):(\d{2})[.,](\d{1,3})\s*-->\s*(\d{1,2}):(\d{2}):(\d{2})[.,](\d{1,3})',
+  );
   final shortTimeRegex = RegExp(
-      r'(\d{1,2}):(\d{2})[.,](\d{1,3})\s*-->\s*(\d{1,2}):(\d{2})[.,](\d{1,3})');
+    r'(\d{1,2}):(\d{2})[.,](\d{1,3})\s*-->\s*(\d{1,2}):(\d{2})[.,](\d{1,3})',
+  );
 
   final blocks = body.split(RegExp(r'\n\s*\n'));
   for (final block in blocks) {
@@ -29,19 +31,19 @@ Lyrics? parseVttOrSrt(String content) {
       final line = blockLines[i].trim();
       if (line.isEmpty) continue;
 
-      final match = timeRegex.firstMatch(line) ?? shortTimeRegex.firstMatch(line);
+      final match =
+          timeRegex.firstMatch(line) ?? shortTimeRegex.firstMatch(line);
       if (match != null) {
         startMs = _matchToStartMs(match);
         // cue 文本 = 时间行之后的所有行。
-        final text = blockLines
-            .skip(i + 1)
-            .join(' ')
-            .trim();
+        final text = blockLines.skip(i + 1).join(' ').trim();
         if (text.isNotEmpty && startMs != null) {
-          lines.add(LyricLine(
-            timestamp: Duration(milliseconds: startMs),
-            text: _stripVttTags(text),
-          ));
+          lines.add(
+            LyricLine(
+              timestamp: Duration(milliseconds: startMs),
+              text: _stripVttTags(text),
+            ),
+          );
         }
         break;
       }

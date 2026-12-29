@@ -16,7 +16,7 @@ class PrivacyModeSettings {
   const PrivacyModeSettings({
     this.enabled = false,
     this.blurCover = true,
-    this.maskTitle = false,
+    this.maskTitle = true,
     this.customTitle = defaultTitle,
   });
 
@@ -32,8 +32,7 @@ class PrivacyModeSettings {
   final String customTitle;
 
   /// 生效的标题：只有总开关开且勾了替换才换。
-  String? titleOverride() =>
-      (enabled && maskTitle) ? _effectiveTitle : null;
+  String? titleOverride() => (enabled && maskTitle) ? _effectiveTitle : null;
 
   String get _effectiveTitle =>
       customTitle.trim().isEmpty ? defaultTitle : customTitle.trim();
@@ -51,13 +50,12 @@ class PrivacyModeSettings {
     bool? blurCover,
     bool? maskTitle,
     String? customTitle,
-  }) =>
-      PrivacyModeSettings(
-        enabled: enabled ?? this.enabled,
-        blurCover: blurCover ?? this.blurCover,
-        maskTitle: maskTitle ?? this.maskTitle,
-        customTitle: customTitle ?? this.customTitle,
-      );
+  }) => PrivacyModeSettings(
+    enabled: enabled ?? this.enabled,
+    blurCover: blurCover ?? this.blurCover,
+    maskTitle: maskTitle ?? this.maskTitle,
+    customTitle: customTitle ?? this.customTitle,
+  );
 }
 
 /// 可变状态 + 变更通知（内核侧订阅它刷新通知栏）。
@@ -77,8 +75,10 @@ class PrivacyModeStore extends ChangeNotifier {
   bool _changedLocally = false;
 
   PrivacyModeStore._() {
-    unawaited(_load());
+    _ready = _load();
   }
+  late final Future<void> _ready;
+  Future<void> get ready => _ready;
 
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -86,8 +86,9 @@ class PrivacyModeStore extends ChangeNotifier {
     _settings = PrivacyModeSettings(
       enabled: prefs.getBool(_enabledKey) ?? false,
       blurCover: prefs.getBool(_blurKey) ?? true,
-      maskTitle: prefs.getBool(_maskKey) ?? false,
-      customTitle: prefs.getString(_titleKey) ?? PrivacyModeSettings.defaultTitle,
+      maskTitle: prefs.getBool(_maskKey) ?? true,
+      customTitle:
+          prefs.getString(_titleKey) ?? PrivacyModeSettings.defaultTitle,
     );
     notifyListeners();
   }

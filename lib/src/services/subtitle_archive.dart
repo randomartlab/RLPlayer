@@ -1,14 +1,8 @@
-/// 字幕库压缩包导入（T-H10 的一部分）：解码 + 安全校验 + 落盘计划。
-///
-/// 为什么单独一层而不写进 service：压缩包是本项目里唯一会**按外部输入决定
-/// 写入路径与写入量**的入口，出事的方式是覆盖任意文件（路径穿越）和把磁盘
-/// 写满/进程 OOM（zip bomb）。这两类都必须和真实解码路径走同一份代码，
-/// 所以把判定做成纯函数、能被单测直接钉住，IO 只负责按判定结果写文件。
-///
-/// 只支持 ZIP：`archive` 4.3.0 有 ZipDecoder/TarDecoder/GzipDecoder，
-/// 没有 RAR 与 7z 解码器（kikoflu 的 picker 允许选 .rar/.7z，但它的实现
-/// 同样是"非 zip 直接返回不支持"）。这里在选择阶段就只放开 .zip/.tar，
-/// 不再让用户点了才发现不支持。
+/// Legacy bounded in-memory archive helpers retained for small compatibility
+/// callers and existing plan tests. App imports exclusively use
+/// SubtitleImporter + SubtitleZipReader (recursive, recoverable, streamed).
+/// This file still owns shared path sanitization; do not raise these legacy
+/// limits to enable large imports.
 library;
 
 import 'dart:io';
@@ -39,9 +33,7 @@ const int kMaxArchiveTotalBytes = 64 * 1024 * 1024;
 /// 曾一度放进 `.txt` 与 `.lyric`：详情页与扫描引擎都不认这两种，结果是
 /// 文件能进字幕库却永远匹配不上音轨（用户看到的是"导入了但没字幕"）。
 /// 现在只放开真能被解析与被匹配的扩展名。
-const Set<String> kImportableSubtitleExtensions = {
-  ...matchSubtitleExtensions,
-};
+const Set<String> kImportableSubtitleExtensions = {...matchSubtitleExtensions};
 
 /// 一个通过校验、准备写出的条目。
 class ArchiveEntryPlan {
@@ -100,7 +92,7 @@ class ArchivePlanStats {
 /// - 空段/纯点段：`a//b`、`a/./b`（归一），但 `.` 或 `..` 单独成路径直接拒；
 /// - 盘符与 UNC：`C:`、`\\server\share`；
 /// - 反斜杠统一成 `/` 再判（Windows 打包的包全是反斜杠）。
-String? sanitizeArchivePath(String rawName) {
+String? sanitizeArchivePath(String rawName, {int maxLength = 240}) {
   if (rawName.isEmpty) return null;
   // Windows 分隔符归一。
   final normalized = rawName.replaceAll(r'\', '/');
@@ -128,7 +120,7 @@ String? sanitizeArchivePath(String rawName) {
   // 长度防护：单条相对路径上限 240（与 kikoeru 侧目录名习惯一致），
   // 超长会让后续 rename/move 在不同 ROM 上表现不一致。
   final joined = segments.join('/');
-  if (joined.length > 240) return null;
+  if (joined.length > maxLength) return null;
   return joined;
 }
 
@@ -138,7 +130,9 @@ String? sanitizeArchivePath(String rawName) {
 /// `RJ1234567/RJ1234567/`）；反之包里散着几个目录时，必须在库目录里
 /// 为这个包建一个归属目录，否则散文件直接倒进库根。
 bool shouldCreateFolderForArchive(
-    Iterable<String> rootItems, String archiveNameWithoutExtension) {
+  Iterable<String> rootItems,
+  String archiveNameWithoutExtension,
+) {
   final unique = rootItems.where((e) => e.isNotEmpty).toSet();
   if (unique.length != 1) return true;
   return unique.single != archiveNameWithoutExtension;
@@ -166,14 +160,16 @@ class SubtitleArchiveException implements Exception {
 /// 把字节解码成 Archive（非 zip 的加密/损坏都在这里收敛成可读消息）。
 Archive decodeArchiveBytes(List<int> bytes, {String? password}) {
   try {
-    final archive =
-        ZipDecoder().decodeBytes(bytes, verify: false, password: password);
+    final archive = ZipDecoder().decodeBytes(
+      bytes,
+      verify: false,
+      password: password,
+    );
     // `verify: false` 下 ZipDecoder 对损坏/非 zip 字节**不抛异常**，而是返回
     // 一个空 Archive。照这个结果走，用户会看到"导入完成，共 0 条"这种静默
     // 失败（比报错更难查）。空结果一律按不可读处理。
     if (archive.files.isEmpty) {
-      throw const SubtitleArchiveException(
-          '压缩包里没有内容，或不是可读取的 ZIP');
+      throw const SubtitleArchiveException('压缩包里没有内容，或不是可读取的 ZIP');
     }
     return archive;
   } on ArchiveException catch (e) {
@@ -206,7 +202,8 @@ ArchivePlan planArchive({
 
   if (archive.files.length > kMaxArchiveEntries) {
     throw SubtitleArchiveException(
-        '压缩包条目过多（${archive.files.length} > $kMaxArchiveEntries），已取消导入');
+      '压缩包条目过多（${archive.files.length} > $kMaxArchiveEntries），已取消导入',
+    );
   }
 
   for (final file in archive.files) {
@@ -232,13 +229,16 @@ ArchivePlan planArchive({
     total += file.size;
     if (total > kMaxArchiveTotalBytes) {
       throw SubtitleArchiveException(
-          '压缩包解压后总大小超过 ${kMaxArchiveTotalBytes ~/ (1024 * 1024)}MB，已取消导入');
+        '压缩包解压后总大小超过 ${kMaxArchiveTotalBytes ~/ (1024 * 1024)}MB，已取消导入',
+      );
     }
-    entries.add(ArchiveEntryPlan(
-      file: file,
-      relativePath: safe,
-      sourceArchive: sourceArchive,
-    ));
+    entries.add(
+      ArchiveEntryPlan(
+        file: file,
+        relativePath: safe,
+        sourceArchive: sourceArchive,
+      ),
+    );
   }
   report.kept = entries.length;
   return ArchivePlan(entries, archiveRootItems(archive), total);

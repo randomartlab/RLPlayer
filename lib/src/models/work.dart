@@ -12,6 +12,7 @@ class Work {
   const Work({
     required this.id,
     this.rjCode,
+    this.onlineWorkId,
     required this.title,
     this.circleName,
     this.vasNames = const [],
@@ -32,6 +33,7 @@ class Work {
 
   /// RJ 号原文（如 "RJ123456"）；未识别作品为 null（待整理）。
   final String? rjCode;
+  final int? onlineWorkId;
 
   /// 本地标题：metadata.json > 文件夹名（去 RJ 前缀）。
   final String title;
@@ -91,6 +93,8 @@ class Work {
     return Work(
       id: id ?? this.id,
       rjCode: rjCode ?? this.rjCode,
+      onlineWorkId: onlineWorkId,
+      sourceRoot: sourceRoot,
       title: title ?? this.title,
       circleName: circleName ?? this.circleName,
       vasNames: vasNames ?? this.vasNames,
@@ -174,6 +178,7 @@ class FileNode {
 class ScannedWork {
   ScannedWork({
     this.rjCode,
+    this.onlineWorkId,
     required this.title,
     this.circleName,
     this.vasNames = const [],
@@ -191,6 +196,7 @@ class ScannedWork {
   });
 
   final String? rjCode;
+  final int? onlineWorkId;
   final String title;
   final String? circleName;
 
